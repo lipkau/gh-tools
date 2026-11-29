@@ -11,8 +11,9 @@ fails when `npm run build` changes a committed `dist/`, so commit the rebuilt `d
 
 ## Actions
 
-- TypeScript actions (`changelog-to-release`, `ghcr-cleanup`): sources in `src/`, bundled into
-  `dist/` with ncc. Keep decisions in pure functions with tests; `ghcr-cleanup/src/plan.ts` is the
+- TypeScript actions (`changelog-to-release`, `ghcr-cleanup`): sources in `src/`, compiled by
+  `tsc` into `lib/` and bundled into `dist/` with ncc. ncc gets plain JavaScript because its
+  TypeScript loader cannot drive TypeScript 7. Keep decisions in pure functions with tests; `ghcr-cleanup/src/plan.ts` is the
   pattern.
 - Composite actions (`container-image`): only `action.yml`. Pin every `uses:` by commit SHA.
 - A change that alters an action's behavior gets a `CHANGELOG.md` entry and a version bump in its

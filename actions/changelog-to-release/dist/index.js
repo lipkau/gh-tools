@@ -1,6 +1,205 @@
 /******/ (() => { // webpackBootstrap
 /******/ 	var __webpack_modules__ = ({
 
+/***/ 6487:
+/***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
+
+"use strict";
+
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+const node_fs_1 = __nccwpck_require__(3024);
+const node_path_1 = __nccwpck_require__(6760);
+const core = __importStar(__nccwpck_require__(7184));
+const defaultConfiguration = {
+    emojisPrefix: true,
+    emojis: {
+        changes: '⚙️',
+        dependencies: '📦',
+        distribution: '🚚',
+        features: '🚀',
+        'new features': '🚀',
+        fixes: '🔧',
+        links: '🔗',
+        notes: '📝',
+        other: '💬',
+        security: '🛡'
+    },
+    order: [
+        'new features',
+        'features',
+        'changes',
+        'fixes',
+        'security',
+        'dependencies',
+        'distribution',
+        'notes',
+        'other',
+        'links'
+    ]
+};
+function findVersions(changelog) {
+    const versions = {};
+    let remainingChangelog = changelog;
+    let nextHeader = remainingChangelog.search(/^## /m);
+    while (nextHeader >= 0) {
+        remainingChangelog = remainingChangelog.substr(nextHeader);
+        const versionMatch = remainingChangelog.match(/^## ([^ \n]*)[^\n]*$/m);
+        const titleMatch = remainingChangelog.match(/^## ([^\n]*)$/m);
+        if (!versionMatch?.[1] || !titleMatch?.[1]) {
+            break;
+        }
+        const version = versionMatch[1].trim();
+        const title = titleMatch[1].trim();
+        remainingChangelog = remainingChangelog.substr(remainingChangelog.search(/\n/));
+        nextHeader = remainingChangelog.search(/^## /m);
+        const endPosition = nextHeader >= 0 ? nextHeader : remainingChangelog.length;
+        versions[version] = {
+            title,
+            body: remainingChangelog.substring(0, endPosition - 1).trim()
+        };
+        remainingChangelog = remainingChangelog.substr(endPosition);
+        nextHeader = remainingChangelog.search(/^## /m);
+    }
+    return versions;
+}
+function findSections(changelog) {
+    const sections = [];
+    let remainingChangelog = changelog;
+    let nextHeader = remainingChangelog.search(/^#/m);
+    const unlabelled = remainingChangelog.substring(0, nextHeader >= 0 ? nextHeader : remainingChangelog.length);
+    while (nextHeader >= 0) {
+        remainingChangelog = remainingChangelog.substr(nextHeader);
+        const titleMatch = remainingChangelog.match(/^### ([^\n]*)$/m);
+        if (!titleMatch?.[1]) {
+            break;
+        }
+        const title = titleMatch[1].trim();
+        remainingChangelog = remainingChangelog.substr(remainingChangelog.search(/\n/));
+        nextHeader = remainingChangelog.search(/^### /m);
+        const endPosition = nextHeader >= 0 ? nextHeader : remainingChangelog.length;
+        sections.push([title, remainingChangelog.substring(0, endPosition).trim()]);
+        remainingChangelog = remainingChangelog.substr(endPosition);
+        nextHeader = remainingChangelog.search(/^### /m);
+    }
+    return { unlabelled, sections };
+}
+function orderSections(sections, sectionsOrder) {
+    const sectionsOrdered = [];
+    // Add ordered sections first
+    sections
+        .filter(([title]) => sectionsOrder.includes(title.toLowerCase()))
+        .sort(([a], [b]) => {
+        const aIndex = sectionsOrder.indexOf(a.toLowerCase());
+        const bIndex = sectionsOrder.indexOf(b.toLowerCase());
+        return aIndex === bIndex ? 0 : aIndex > bIndex ? 1 : -1;
+    })
+        .forEach(([title, body]) => {
+        sectionsOrdered.push([title, body]);
+    });
+    // Add remaining sections alphabetically
+    sections
+        .filter(([title]) => !sectionsOrder.includes(title.toLowerCase()))
+        .sort(([a], [b]) => a.localeCompare(b))
+        .forEach(([title, body]) => {
+        sectionsOrdered.push([title, body]);
+    });
+    return sectionsOrdered;
+}
+function emojiSections(sections, sectionsEmojis, prefix) {
+    return sections.map(([title, body]) => {
+        const emoji = sectionsEmojis[title.toLowerCase()] || '';
+        const newTitle = prefix
+            ? `${emoji} ${title}`.trim()
+            : `${title} ${emoji}`.trim();
+        return [newTitle, body];
+    });
+}
+function buildRelease(sections) {
+    let release = sections.unlabelled ? `${sections.unlabelled.trim()}\n\n` : '';
+    sections.sections.forEach(([title, body]) => {
+        release += `## ${title}\n\n${body.replace(/^#/gm, '')}\n\n`;
+    });
+    return release.trim();
+}
+async function run() {
+    try {
+        const versionName = core.getInput('version-name', { required: true });
+        const changelogPath = core.getInput('changelog') || 'CHANGELOG.md';
+        const configurationPath = core.getInput('configuration') || null;
+        core.info(`VERSION: ${versionName}`);
+        core.info(`CHANGELOG: ${changelogPath}`);
+        core.info(`CONFIGURATION: ${configurationPath || '{default}'}`);
+        const changelog = `${(0, node_fs_1.readFileSync)(changelogPath, { encoding: 'utf-8' }).trim()}\n`;
+        let configuration;
+        if (configurationPath) {
+            const configData = JSON.parse((0, node_fs_1.readFileSync)(configurationPath, { encoding: 'utf-8' }));
+            configuration = {
+                ...defaultConfiguration,
+                ...configData,
+                emojisPrefix: configData.emojisPrefix ?? defaultConfiguration.emojisPrefix
+            };
+        }
+        else {
+            configuration = defaultConfiguration;
+        }
+        const versions = findVersions(changelog);
+        const version = versions[versionName];
+        const versionKeys = Object.keys(versions);
+        core.info(`VERSIONS: ${versionKeys.slice(0, 5).join(', ')}${versionKeys.length > 5 ? `, ... [${versionKeys.length - 5} more]` : ''}`);
+        if (!version) {
+            throw new Error(`Version '${versionName}' not found in ${(0, node_path_1.basename)(changelogPath)}`);
+        }
+        const sections = findSections(version.body);
+        sections.sections = orderSections(sections.sections, configuration.order);
+        sections.sections = emojiSections(sections.sections, configuration.emojis, configuration.emojisPrefix);
+        core.setOutput('title', version.title);
+        core.setOutput('body', buildRelease(sections));
+    }
+    catch (error) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        core.setFailed(errorMessage);
+    }
+}
+if (require.main === require.cache[eval('__filename')]) {
+    run();
+}
+
+
+/***/ }),
+
 /***/ 2470:
 /***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
 
@@ -31907,205 +32106,6 @@ module.exports = {
 
 /***/ }),
 
-/***/ 3018:
-/***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
-
-"use strict";
-
-var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    var desc = Object.getOwnPropertyDescriptor(m, k);
-    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
-      desc = { enumerable: true, get: function() { return m[k]; } };
-    }
-    Object.defineProperty(o, k2, desc);
-}) : (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    o[k2] = m[k];
-}));
-var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
-    Object.defineProperty(o, "default", { enumerable: true, value: v });
-}) : function(o, v) {
-    o["default"] = v;
-});
-var __importStar = (this && this.__importStar) || (function () {
-    var ownKeys = function(o) {
-        ownKeys = Object.getOwnPropertyNames || function (o) {
-            var ar = [];
-            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
-            return ar;
-        };
-        return ownKeys(o);
-    };
-    return function (mod) {
-        if (mod && mod.__esModule) return mod;
-        var result = {};
-        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
-        __setModuleDefault(result, mod);
-        return result;
-    };
-})();
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-const node_fs_1 = __nccwpck_require__(3024);
-const node_path_1 = __nccwpck_require__(6760);
-const core = __importStar(__nccwpck_require__(7184));
-const defaultConfiguration = {
-    emojisPrefix: true,
-    emojis: {
-        changes: '⚙️',
-        dependencies: '📦',
-        distribution: '🚚',
-        features: '🚀',
-        'new features': '🚀',
-        fixes: '🔧',
-        links: '🔗',
-        notes: '📝',
-        other: '💬',
-        security: '🛡'
-    },
-    order: [
-        'new features',
-        'features',
-        'changes',
-        'fixes',
-        'security',
-        'dependencies',
-        'distribution',
-        'notes',
-        'other',
-        'links'
-    ]
-};
-function findVersions(changelog) {
-    const versions = {};
-    let remainingChangelog = changelog;
-    let nextHeader = remainingChangelog.search(/^## /m);
-    while (nextHeader >= 0) {
-        remainingChangelog = remainingChangelog.substr(nextHeader);
-        const versionMatch = remainingChangelog.match(/^## ([^ \n]*)[^\n]*$/m);
-        const titleMatch = remainingChangelog.match(/^## ([^\n]*)$/m);
-        if (!versionMatch?.[1] || !titleMatch?.[1]) {
-            break;
-        }
-        const version = versionMatch[1].trim();
-        const title = titleMatch[1].trim();
-        remainingChangelog = remainingChangelog.substr(remainingChangelog.search(/\n/));
-        nextHeader = remainingChangelog.search(/^## /m);
-        const endPosition = nextHeader >= 0 ? nextHeader : remainingChangelog.length;
-        versions[version] = {
-            title,
-            body: remainingChangelog.substring(0, endPosition - 1).trim()
-        };
-        remainingChangelog = remainingChangelog.substr(endPosition);
-        nextHeader = remainingChangelog.search(/^## /m);
-    }
-    return versions;
-}
-function findSections(changelog) {
-    const sections = [];
-    let remainingChangelog = changelog;
-    let nextHeader = remainingChangelog.search(/^#/m);
-    const unlabelled = remainingChangelog.substring(0, nextHeader >= 0 ? nextHeader : remainingChangelog.length);
-    while (nextHeader >= 0) {
-        remainingChangelog = remainingChangelog.substr(nextHeader);
-        const titleMatch = remainingChangelog.match(/^### ([^\n]*)$/m);
-        if (!titleMatch?.[1]) {
-            break;
-        }
-        const title = titleMatch[1].trim();
-        remainingChangelog = remainingChangelog.substr(remainingChangelog.search(/\n/));
-        nextHeader = remainingChangelog.search(/^### /m);
-        const endPosition = nextHeader >= 0 ? nextHeader : remainingChangelog.length;
-        sections.push([title, remainingChangelog.substring(0, endPosition).trim()]);
-        remainingChangelog = remainingChangelog.substr(endPosition);
-        nextHeader = remainingChangelog.search(/^### /m);
-    }
-    return { unlabelled, sections };
-}
-function orderSections(sections, sectionsOrder) {
-    const sectionsOrdered = [];
-    // Add ordered sections first
-    sections
-        .filter(([title]) => sectionsOrder.includes(title.toLowerCase()))
-        .sort(([a], [b]) => {
-        const aIndex = sectionsOrder.indexOf(a.toLowerCase());
-        const bIndex = sectionsOrder.indexOf(b.toLowerCase());
-        return aIndex === bIndex ? 0 : aIndex > bIndex ? 1 : -1;
-    })
-        .forEach(([title, body]) => {
-        sectionsOrdered.push([title, body]);
-    });
-    // Add remaining sections alphabetically
-    sections
-        .filter(([title]) => !sectionsOrder.includes(title.toLowerCase()))
-        .sort(([a], [b]) => a.localeCompare(b))
-        .forEach(([title, body]) => {
-        sectionsOrdered.push([title, body]);
-    });
-    return sectionsOrdered;
-}
-function emojiSections(sections, sectionsEmojis, prefix) {
-    return sections.map(([title, body]) => {
-        const emoji = sectionsEmojis[title.toLowerCase()] || '';
-        const newTitle = prefix
-            ? `${emoji} ${title}`.trim()
-            : `${title} ${emoji}`.trim();
-        return [newTitle, body];
-    });
-}
-function buildRelease(sections) {
-    let release = sections.unlabelled ? `${sections.unlabelled.trim()}\n\n` : '';
-    sections.sections.forEach(([title, body]) => {
-        release += `## ${title}\n\n${body.replace(/^#/gm, '')}\n\n`;
-    });
-    return release.trim();
-}
-async function run() {
-    try {
-        const versionName = core.getInput('version-name', { required: true });
-        const changelogPath = core.getInput('changelog') || 'CHANGELOG.md';
-        const configurationPath = core.getInput('configuration') || null;
-        core.info(`VERSION: ${versionName}`);
-        core.info(`CHANGELOG: ${changelogPath}`);
-        core.info(`CONFIGURATION: ${configurationPath || '{default}'}`);
-        const changelog = `${(0, node_fs_1.readFileSync)(changelogPath, { encoding: 'utf-8' }).trim()}\n`;
-        let configuration;
-        if (configurationPath) {
-            const configData = JSON.parse((0, node_fs_1.readFileSync)(configurationPath, { encoding: 'utf-8' }));
-            configuration = {
-                ...defaultConfiguration,
-                ...configData,
-                emojisPrefix: configData.emojisPrefix ?? defaultConfiguration.emojisPrefix
-            };
-        }
-        else {
-            configuration = defaultConfiguration;
-        }
-        const versions = findVersions(changelog);
-        const version = versions[versionName];
-        const versionKeys = Object.keys(versions);
-        core.info(`VERSIONS: ${versionKeys.slice(0, 5).join(', ')}${versionKeys.length > 5 ? `, ... [${versionKeys.length - 5} more]` : ''}`);
-        if (!version) {
-            throw new Error(`Version '${versionName}' not found in ${(0, node_path_1.basename)(changelogPath)}`);
-        }
-        const sections = findSections(version.body);
-        sections.sections = orderSections(sections.sections, configuration.order);
-        sections.sections = emojiSections(sections.sections, configuration.emojis, configuration.emojisPrefix);
-        core.setOutput('title', version.title);
-        core.setOutput('body', buildRelease(sections));
-    }
-    catch (error) {
-        const errorMessage = error instanceof Error ? error.message : String(error);
-        core.setFailed(errorMessage);
-    }
-}
-if (require.main === require.cache[eval('__filename')]) {
-    run();
-}
-
-
-/***/ }),
-
 /***/ 2613:
 /***/ ((module) => {
 
@@ -32435,7 +32435,7 @@ module.exports = require("util");
 /******/ 	// startup
 /******/ 	// Load entry module and return exports
 /******/ 	// This entry module is referenced by other modules so it can't be inlined
-/******/ 	var __webpack_exports__ = __nccwpck_require__(3018);
+/******/ 	var __webpack_exports__ = __nccwpck_require__(6487);
 /******/ 	module.exports = __webpack_exports__;
 /******/ 	
 /******/ })()

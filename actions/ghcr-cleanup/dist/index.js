@@ -1,6 +1,518 @@
 /******/ (() => { // webpackBootstrap
 /******/ 	var __webpack_modules__ = ({
 
+/***/ 6487:
+/***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
+
+"use strict";
+
+var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    var desc = Object.getOwnPropertyDescriptor(m, k);
+    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
+      desc = { enumerable: true, get: function() { return m[k]; } };
+    }
+    Object.defineProperty(o, k2, desc);
+}) : (function(o, m, k, k2) {
+    if (k2 === undefined) k2 = k;
+    o[k2] = m[k];
+}));
+var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
+    Object.defineProperty(o, "default", { enumerable: true, value: v });
+}) : function(o, v) {
+    o["default"] = v;
+});
+var __importStar = (this && this.__importStar) || (function () {
+    var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function (o) {
+            var ar = [];
+            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
+            return ar;
+        };
+        return ownKeys(o);
+    };
+    return function (mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
+        __setModuleDefault(result, mod);
+        return result;
+    };
+})();
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+const core = __importStar(__nccwpck_require__(7184));
+const plan_1 = __nccwpck_require__(268);
+const MANIFEST_TYPES = [
+    'application/vnd.oci.image.index.v1+json',
+    'application/vnd.docker.distribution.manifest.list.v2+json',
+    'application/vnd.oci.image.manifest.v1+json',
+    'application/vnd.docker.distribution.manifest.v2+json'
+].join(', ');
+class HttpError extends Error {
+    status;
+    constructor(status, message) {
+        super(message);
+        this.status = status;
+    }
+}
+/** The few GitHub REST calls this action needs, on Node's own fetch. */
+class GitHub {
+    #base = process.env['GITHUB_API_URL'] ?? 'https://api.github.com';
+    #token;
+    constructor(token) {
+        this.#token = token;
+    }
+    async #request(method, url) {
+        const response = await fetch(url, {
+            method,
+            headers: {
+                Accept: 'application/vnd.github+json',
+                Authorization: `Bearer ${this.#token}`,
+                'X-GitHub-Api-Version': '2022-11-28'
+            }
+        });
+        if (!response.ok) {
+            const body = await response.text();
+            throw new HttpError(response.status, `${method} ${url}: HTTP ${response.status} ${body.slice(0, 200)}`);
+        }
+        return response;
+    }
+    async get(path) {
+        const response = await this.#request('GET', `${this.#base}${path}`);
+        return (await response.json());
+    }
+    /** Follows the `Link: rel="next"` header through every page. */
+    async getAll(path) {
+        const items = [];
+        const separator = path.includes('?') ? '&' : '?';
+        let url = `${this.#base}${path}${separator}per_page=100`;
+        while (url !== undefined) {
+            const response = await this.#request('GET', url);
+            items.push(...(await response.json()));
+            url = /<([^>]+)>;\s*rel="next"/.exec(response.headers.get('link') ?? '')?.[1];
+        }
+        return items;
+    }
+    async delete(path) {
+        await this.#request('DELETE', `${this.#base}${path}`);
+    }
+}
+function wholeNumber(name) {
+    const value = Number(core.getInput(name, { required: true }));
+    if (!Number.isInteger(value) || value < 0) {
+        throw new Error(`${name} must be a whole number, not "${value}"`);
+    }
+    return value;
+}
+async function listVersions(api, target) {
+    const versions = await api.getAll(`${target.packagesPath}/packages/container/` +
+        `${encodeURIComponent(target.packageName)}/versions`);
+    return versions.map(v => ({
+        id: v.id,
+        digest: v.name,
+        created: v.created_at,
+        tags: v.metadata?.container?.tags ?? []
+    }));
+}
+async function listPulls(api, target) {
+    const pulls = await api.getAll(`/repos/${target.owner}/${target.repo}/pulls?state=all`);
+    return pulls.map(p => ({
+        number: p.number,
+        open: p.state === 'open',
+        headRef: p.head.ref,
+        headSha: p.head.sha
+    }));
+}
+async function onDefaultBranch(api, target, defaultBranch, versions) {
+    const shas = new Set(versions.flatMap(v => v.tags.flatMap(t => /^sha-([0-9a-f]{7,40})$/.exec(t)?.[1] ?? [])));
+    const result = new Map();
+    for (const sha of shas) {
+        const basehead = `${encodeURIComponent(defaultBranch)}...${sha}`;
+        try {
+            const { status } = await api.get(`/repos/${target.owner}/${target.repo}/compare/${basehead}?per_page=1`);
+            result.set(sha, status === 'identical' || status === 'behind');
+        }
+        catch (error) {
+            // 404: the commit is gone, for example force-pushed away.
+            if (error instanceof HttpError && error.status === 404) {
+                result.set(sha, false);
+            }
+            else {
+                core.warning(`Could not look up commit ${sha}: ${String(error)}`);
+            }
+        }
+    }
+    return result;
+}
+async function registryToken(target, token) {
+    const scope = `repository:${target.owner}/${target.packageName}:pull`;
+    const url = `https://ghcr.io/token?service=ghcr.io&scope=${scope.toLowerCase()}`;
+    const basic = Buffer.from(`${target.owner}:${token}`).toString('base64');
+    const response = await fetch(url, {
+        headers: { Authorization: `Basic ${basic}` }
+    });
+    if (!response.ok) {
+        throw new Error(`ghcr.io token request failed: HTTP ${response.status}`);
+    }
+    const body = (await response.json());
+    if (!body.token) {
+        throw new Error('ghcr.io token response had no token');
+    }
+    return body.token;
+}
+async function readChildren(target, bearer, versions) {
+    const image = `${target.owner}/${target.packageName}`.toLowerCase();
+    const children = new Map();
+    const queue = [...versions];
+    const worker = async () => {
+        for (let v = queue.pop(); v !== undefined; v = queue.pop()) {
+            const url = `https://ghcr.io/v2/${image}/manifests/${v.digest}`;
+            try {
+                const response = await fetch(url, {
+                    headers: { Authorization: `Bearer ${bearer}`, Accept: MANIFEST_TYPES }
+                });
+                if (!response.ok) {
+                    core.warning(`Manifest ${v.digest}: HTTP ${response.status}`);
+                    continue;
+                }
+                const manifest = (await response.json());
+                children.set(v.digest, (manifest.manifests ?? []).map(m => m.digest));
+            }
+            catch (error) {
+                core.warning(`Manifest ${v.digest}: ${String(error)}`);
+            }
+        }
+    };
+    await Promise.all(Array.from({ length: 8 }, worker));
+    return children;
+}
+async function remove(api, target, version) {
+    try {
+        await api.delete(`${target.packagesPath}/packages/container/` +
+            `${encodeURIComponent(target.packageName)}/versions/${version.id}`);
+    }
+    catch (error) {
+        if (error instanceof HttpError &&
+            (error.status === 403 || error.status === 404)) {
+            throw new Error(`Not allowed to delete ${target.packageName} versions. On the ` +
+                `package's page, under "Manage Actions access", give ` +
+                `${target.owner}/${target.repo} the Admin role. (${error.message})`);
+        }
+        throw error;
+    }
+}
+function describe(version) {
+    const tags = version.tags.length > 0 ? version.tags.join(', ') : '(untagged)';
+    return `${tags} ${version.digest.slice(0, 19)} ${version.created.slice(0, 10)}`;
+}
+async function summarize(verdicts, target, dryRun) {
+    const count = (kind, removed) => String(verdicts.filter(v => v.kind === kind && v.remove === removed).length);
+    const tagged = verdicts
+        .filter(v => v.kind === 'tagged')
+        .sort((a, b) => b.version.created.localeCompare(a.version.created));
+    const orphanDates = verdicts
+        .filter(v => v.kind === 'orphan')
+        .map(v => v.version.created.slice(0, 10))
+        .sort();
+    const verb = dryRun ? 'Would delete' : 'Delete';
+    await core.summary
+        .addHeading(`${target.packageName} image cleanup${dryRun ? ' (dry run)' : ''}`)
+        .addTable([
+        [
+            { data: 'Versions', header: true },
+            { data: 'Keep', header: true },
+            { data: verb, header: true }
+        ],
+        ['Tagged images', count('tagged', false), count('tagged', true)],
+        ['Untagged images', count('orphan', false), count('orphan', true)],
+        [
+            'Platform images and attestations',
+            count('part', false),
+            count('part', true)
+        ]
+    ])
+        .addHeading('Tagged images', 3)
+        .addTable([
+        [
+            { data: 'Tags', header: true },
+            { data: 'Created', header: true },
+            { data: 'Action', header: true },
+            { data: 'Why', header: true }
+        ],
+        ...tagged.map(v => [
+            v.version.tags.join(', '),
+            v.version.created.slice(0, 10),
+            v.remove ? verb : 'Keep',
+            v.reason
+        ])
+    ])
+        .addHeading('Untagged images', 3)
+        .addRaw(orphanDates.length === 0
+        ? 'None.'
+        : `${orphanDates.length} untagged images, created ${orphanDates[0]} ` +
+            `to ${orphanDates.at(-1)}. A deployment may still pin one by ` +
+            'digest. They are deleted only with `orphans: delete`.', true)
+        .write();
+}
+async function run() {
+    const token = core.getInput('token', { required: true });
+    const api = new GitHub(token);
+    const [owner, repo] = (process.env['GITHUB_REPOSITORY'] ?? '').split('/');
+    if (!owner || !repo) {
+        throw new Error('GITHUB_REPOSITORY is not set');
+    }
+    const dryRun = core.getBooleanInput('dry-run');
+    const orphans = core.getInput('orphans');
+    if (orphans !== 'report' && orphans !== 'delete') {
+        throw new Error(`orphans must be "report" or "delete", not "${orphans}"`);
+    }
+    const account = await api.get(`/users/${owner}`);
+    const target = {
+        owner,
+        repo,
+        packageName: core.getInput('package') || repo,
+        packagesPath: account.type === 'Organization' ? `/orgs/${owner}` : `/users/${owner}`
+    };
+    const defaultBranch = core.getInput('default-branch') ||
+        (await api.get(`/repos/${owner}/${repo}`))
+            .default_branch;
+    const keepTags = core.getInput('keep-tags');
+    const settings = {
+        defaultBranch,
+        keepTags: keepTags ? new RegExp(keepTags) : undefined,
+        keepDays: wholeNumber('keep-days'),
+        keepCount: wholeNumber('keep-count'),
+        deleteOrphans: orphans === 'delete',
+        orphanMinAgeDays: wholeNumber('orphan-min-age-days'),
+        now: new Date()
+    };
+    const versions = await listVersions(api, target);
+    core.info(`${versions.length} versions of ${owner}/${target.packageName}`);
+    const facts = {
+        pulls: await listPulls(api, target),
+        onDefaultBranch: await onDefaultBranch(api, target, defaultBranch, versions),
+        children: await readChildren(target, await registryToken(target, token), versions)
+    };
+    const verdicts = (0, plan_1.plan)(versions, settings, facts);
+    for (const v of verdicts.filter(v => v.kind !== 'part')) {
+        const action = v.remove ? 'DELETE' : 'keep  ';
+        core.info(`${action} ${describe(v.version)}: ${v.reason}`);
+    }
+    await summarize(verdicts, target, dryRun);
+    // Index before its platform images, so no image is ever left half deleted.
+    const order = ['tagged', 'orphan', 'part'];
+    const doomed = verdicts
+        .filter(v => v.remove)
+        .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
+    if (!dryRun) {
+        for (const v of doomed) {
+            await remove(api, target, v.version);
+        }
+    }
+    core.info(`${dryRun ? 'Would delete' : 'Deleted'} ${doomed.length} of ` +
+        `${versions.length} versions`);
+    core.setOutput('planned', doomed.length);
+    core.setOutput('deleted', dryRun ? 0 : doomed.length);
+}
+run().catch((error) => {
+    core.setFailed(error instanceof Error ? error.message : String(error));
+});
+
+
+/***/ }),
+
+/***/ 268:
+/***/ ((__unused_webpack_module, exports) => {
+
+"use strict";
+
+// Decides which container package versions to delete. Pure: index.ts gathers
+// the facts (versions, pull requests, commits, manifests) and performs the
+// deletions, so this file has no I/O and can be tested with plain data.
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+exports.branchTag = branchTag;
+exports.plan = plan;
+const SHA_TAG = /^sha-([0-9a-f]{7,40})$/;
+const PR_TAG = /^pr-(\d+)$/;
+// 1, 1.2, 1.2.3, v1.2.3, 1.3.0-rc.1, 1.2.3+build.5
+const VERSION_TAG = /^v?\d+(\.\d+){0,2}([-+][0-9A-Za-z.-]+)?$/;
+const DAY_MS = 24 * 60 * 60 * 1000;
+/**
+ * The image tag a branch is published under: characters Docker tags don't
+ * allow become `-`, leading `.` and `-` are dropped, and the result is cut to
+ * Docker's 128-character limit. `feat/x` becomes `feat-x`.
+ */
+function branchTag(branch) {
+    return branch
+        .replace(/[^A-Za-z0-9_.-]/g, '-')
+        .replace(/^[.-]+/, '')
+        .slice(0, 128);
+}
+function judgeTag(tag, settings, facts) {
+    if (tag === 'latest' || tag === branchTag(settings.defaultBranch)) {
+        return { keep: true, reason: `tagged ${tag}` };
+    }
+    if (VERSION_TAG.test(tag)) {
+        return { keep: true, reason: `release ${tag}` };
+    }
+    if (settings.keepTags?.test(tag)) {
+        return { keep: true, reason: `${tag} matches keep-tags` };
+    }
+    const sha = SHA_TAG.exec(tag)?.[1];
+    if (sha !== undefined) {
+        const head = facts.pulls.find(p => p.open && p.headSha.startsWith(sha));
+        if (head) {
+            return { keep: true, reason: `head of open PR #${head.number}` };
+        }
+        const onDefault = facts.onDefaultBranch.get(sha);
+        if (onDefault === undefined) {
+            return { keep: true, reason: `commit ${sha} could not be looked up` };
+        }
+        if (onDefault) {
+            return { defaultBranchBuild: true };
+        }
+        return {
+            keep: false,
+            reason: `${tag}: not on ${settings.defaultBranch} and not an open PR's head`
+        };
+    }
+    const prNumber = PR_TAG.exec(tag)?.[1];
+    const pulls = prNumber === undefined
+        ? facts.pulls.filter(p => branchTag(p.headRef) === tag)
+        : facts.pulls.filter(p => p.number === Number(prNumber));
+    if (pulls.length === 0) {
+        // Not a PR's branch: a tag someone pushed on purpose, such as `dev`.
+        return { keep: true, reason: `${tag} is not a PR branch` };
+    }
+    const open = pulls.find(p => p.open);
+    if (open) {
+        return { keep: true, reason: `PR #${open.number} is open` };
+    }
+    const numbers = pulls.map(p => `#${p.number}`).join(', ');
+    return { keep: false, reason: `${tag}: PR ${numbers} closed` };
+}
+function ageDays(version, now) {
+    return (now.getTime() - new Date(version.created).getTime()) / DAY_MS;
+}
+function newestFirst(a, b) {
+    return b.created.localeCompare(a.created);
+}
+/** All digests reachable from `roots` through `children`, roots excluded. */
+function parts(roots, facts) {
+    const found = new Set();
+    const queue = [...roots];
+    for (let digest = queue.pop(); digest !== undefined; digest = queue.pop()) {
+        for (const child of facts.children.get(digest) ?? []) {
+            if (!found.has(child)) {
+                found.add(child);
+                queue.push(child);
+            }
+        }
+    }
+    return found;
+}
+function plan(versions, settings, facts) {
+    const verdicts = [];
+    const defaultBranchBuilds = [];
+    for (const version of versions.filter(v => v.tags.length > 0)) {
+        const tagVerdicts = version.tags.map(t => judgeTag(t, settings, facts));
+        const keep = tagVerdicts.find(t => 'keep' in t && t.keep);
+        if (keep && 'reason' in keep) {
+            verdicts.push({
+                version,
+                kind: 'tagged',
+                remove: false,
+                reason: keep.reason
+            });
+            continue;
+        }
+        // A closed PR's tag outweighs a sha tag on the default branch: merging
+        // with a merge commit puts the PR's head commit on the default branch,
+        // but the default-branch build is the merge commit's image.
+        const stale = tagVerdicts.flatMap(t => ('keep' in t ? [t.reason] : []));
+        if (stale.length > 0) {
+            const reason = stale.join('; ');
+            verdicts.push({ version, kind: 'tagged', remove: true, reason });
+        }
+        else {
+            defaultBranchBuilds.push(version);
+        }
+    }
+    defaultBranchBuilds.sort(newestFirst).forEach((version, index) => {
+        const branch = settings.defaultBranch;
+        if (index < settings.keepCount) {
+            const reason = `one of the newest ${settings.keepCount} ${branch} builds`;
+            verdicts.push({ version, kind: 'tagged', remove: false, reason });
+        }
+        else if (ageDays(version, settings.now) < settings.keepDays) {
+            const reason = `${branch} build younger than ${settings.keepDays} days`;
+            verdicts.push({ version, kind: 'tagged', remove: false, reason });
+        }
+        else {
+            const reason = `${branch} build older than ${settings.keepDays} days`;
+            verdicts.push({ version, kind: 'tagged', remove: true, reason });
+        }
+    });
+    const kept = verdicts.filter(v => !v.remove).map(v => v.version.digest);
+    const removed = verdicts.filter(v => v.remove).map(v => v.version.digest);
+    const keptParts = parts(kept, facts);
+    const removedParts = parts(removed, facts);
+    const untagged = versions.filter(v => v.tags.length === 0);
+    // Without every kept image's manifest, an untagged version could be one of
+    // its platform images: delete nothing untagged.
+    const unreadable = kept.find(digest => !facts.children.has(digest));
+    if (unreadable !== undefined) {
+        const reason = `manifest of kept image ${unreadable} unreadable`;
+        for (const version of untagged) {
+            verdicts.push({ version, kind: 'part', remove: false, reason });
+        }
+        return verdicts;
+    }
+    const orphans = [];
+    for (const version of untagged) {
+        if (keptParts.has(version.digest)) {
+            const reason = 'part of a kept image';
+            verdicts.push({ version, kind: 'part', remove: false, reason });
+        }
+        else if (removedParts.has(version.digest)) {
+            const reason = 'part of a deleted image';
+            verdicts.push({ version, kind: 'part', remove: true, reason });
+        }
+        else {
+            orphans.push(version);
+        }
+    }
+    // An orphan is an untagged image whose tag moved on, such as an old `dev`.
+    // A deployment may still pin it by digest, so orphans are only reported
+    // unless deleteOrphans is set.
+    const orphanParts = parts(orphans.map(o => o.digest), facts);
+    const removedOrphans = new Set();
+    const keptOrphans = new Set();
+    for (const version of orphans.filter(o => !orphanParts.has(o.digest))) {
+        const old = ageDays(version, settings.now) >= settings.orphanMinAgeDays;
+        const remove = settings.deleteOrphans && old;
+        (remove ? removedOrphans : keptOrphans).add(version.digest);
+        const reason = remove
+            ? `untagged image older than ${settings.orphanMinAgeDays} days`
+            : 'untagged image (reported, not deleted)';
+        verdicts.push({ version, kind: 'orphan', remove, reason });
+    }
+    const removedOrphanParts = parts(removedOrphans, facts);
+    const keptOrphanParts = parts(keptOrphans, facts);
+    for (const version of orphans.filter(o => orphanParts.has(o.digest))) {
+        const remove = removedOrphanParts.has(version.digest) &&
+            !keptOrphanParts.has(version.digest);
+        const reason = remove
+            ? 'part of a deleted untagged image'
+            : 'part of an untagged image';
+        verdicts.push({ version, kind: 'part', remove, reason });
+    }
+    return verdicts;
+}
+
+
+/***/ }),
+
 /***/ 2470:
 /***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
 
@@ -31907,518 +32419,6 @@ module.exports = {
 
 /***/ }),
 
-/***/ 3018:
-/***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
-
-"use strict";
-
-var __createBinding = (this && this.__createBinding) || (Object.create ? (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    var desc = Object.getOwnPropertyDescriptor(m, k);
-    if (!desc || ("get" in desc ? !m.__esModule : desc.writable || desc.configurable)) {
-      desc = { enumerable: true, get: function() { return m[k]; } };
-    }
-    Object.defineProperty(o, k2, desc);
-}) : (function(o, m, k, k2) {
-    if (k2 === undefined) k2 = k;
-    o[k2] = m[k];
-}));
-var __setModuleDefault = (this && this.__setModuleDefault) || (Object.create ? (function(o, v) {
-    Object.defineProperty(o, "default", { enumerable: true, value: v });
-}) : function(o, v) {
-    o["default"] = v;
-});
-var __importStar = (this && this.__importStar) || (function () {
-    var ownKeys = function(o) {
-        ownKeys = Object.getOwnPropertyNames || function (o) {
-            var ar = [];
-            for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) ar[ar.length] = k;
-            return ar;
-        };
-        return ownKeys(o);
-    };
-    return function (mod) {
-        if (mod && mod.__esModule) return mod;
-        var result = {};
-        if (mod != null) for (var k = ownKeys(mod), i = 0; i < k.length; i++) if (k[i] !== "default") __createBinding(result, mod, k[i]);
-        __setModuleDefault(result, mod);
-        return result;
-    };
-})();
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-const core = __importStar(__nccwpck_require__(7184));
-const plan_1 = __nccwpck_require__(9251);
-const MANIFEST_TYPES = [
-    'application/vnd.oci.image.index.v1+json',
-    'application/vnd.docker.distribution.manifest.list.v2+json',
-    'application/vnd.oci.image.manifest.v1+json',
-    'application/vnd.docker.distribution.manifest.v2+json'
-].join(', ');
-class HttpError extends Error {
-    status;
-    constructor(status, message) {
-        super(message);
-        this.status = status;
-    }
-}
-/** The few GitHub REST calls this action needs, on Node's own fetch. */
-class GitHub {
-    #base = process.env['GITHUB_API_URL'] ?? 'https://api.github.com';
-    #token;
-    constructor(token) {
-        this.#token = token;
-    }
-    async #request(method, url) {
-        const response = await fetch(url, {
-            method,
-            headers: {
-                Accept: 'application/vnd.github+json',
-                Authorization: `Bearer ${this.#token}`,
-                'X-GitHub-Api-Version': '2022-11-28'
-            }
-        });
-        if (!response.ok) {
-            const body = await response.text();
-            throw new HttpError(response.status, `${method} ${url}: HTTP ${response.status} ${body.slice(0, 200)}`);
-        }
-        return response;
-    }
-    async get(path) {
-        const response = await this.#request('GET', `${this.#base}${path}`);
-        return (await response.json());
-    }
-    /** Follows the `Link: rel="next"` header through every page. */
-    async getAll(path) {
-        const items = [];
-        const separator = path.includes('?') ? '&' : '?';
-        let url = `${this.#base}${path}${separator}per_page=100`;
-        while (url !== undefined) {
-            const response = await this.#request('GET', url);
-            items.push(...(await response.json()));
-            url = /<([^>]+)>;\s*rel="next"/.exec(response.headers.get('link') ?? '')?.[1];
-        }
-        return items;
-    }
-    async delete(path) {
-        await this.#request('DELETE', `${this.#base}${path}`);
-    }
-}
-function wholeNumber(name) {
-    const value = Number(core.getInput(name, { required: true }));
-    if (!Number.isInteger(value) || value < 0) {
-        throw new Error(`${name} must be a whole number, not "${value}"`);
-    }
-    return value;
-}
-async function listVersions(api, target) {
-    const versions = await api.getAll(`${target.packagesPath}/packages/container/` +
-        `${encodeURIComponent(target.packageName)}/versions`);
-    return versions.map(v => ({
-        id: v.id,
-        digest: v.name,
-        created: v.created_at,
-        tags: v.metadata?.container?.tags ?? []
-    }));
-}
-async function listPulls(api, target) {
-    const pulls = await api.getAll(`/repos/${target.owner}/${target.repo}/pulls?state=all`);
-    return pulls.map(p => ({
-        number: p.number,
-        open: p.state === 'open',
-        headRef: p.head.ref,
-        headSha: p.head.sha
-    }));
-}
-async function onDefaultBranch(api, target, defaultBranch, versions) {
-    const shas = new Set(versions.flatMap(v => v.tags.flatMap(t => /^sha-([0-9a-f]{7,40})$/.exec(t)?.[1] ?? [])));
-    const result = new Map();
-    for (const sha of shas) {
-        const basehead = `${encodeURIComponent(defaultBranch)}...${sha}`;
-        try {
-            const { status } = await api.get(`/repos/${target.owner}/${target.repo}/compare/${basehead}?per_page=1`);
-            result.set(sha, status === 'identical' || status === 'behind');
-        }
-        catch (error) {
-            // 404: the commit is gone, for example force-pushed away.
-            if (error instanceof HttpError && error.status === 404) {
-                result.set(sha, false);
-            }
-            else {
-                core.warning(`Could not look up commit ${sha}: ${String(error)}`);
-            }
-        }
-    }
-    return result;
-}
-async function registryToken(target, token) {
-    const scope = `repository:${target.owner}/${target.packageName}:pull`;
-    const url = `https://ghcr.io/token?service=ghcr.io&scope=${scope.toLowerCase()}`;
-    const basic = Buffer.from(`${target.owner}:${token}`).toString('base64');
-    const response = await fetch(url, {
-        headers: { Authorization: `Basic ${basic}` }
-    });
-    if (!response.ok) {
-        throw new Error(`ghcr.io token request failed: HTTP ${response.status}`);
-    }
-    const body = (await response.json());
-    if (!body.token) {
-        throw new Error('ghcr.io token response had no token');
-    }
-    return body.token;
-}
-async function readChildren(target, bearer, versions) {
-    const image = `${target.owner}/${target.packageName}`.toLowerCase();
-    const children = new Map();
-    const queue = [...versions];
-    const worker = async () => {
-        for (let v = queue.pop(); v !== undefined; v = queue.pop()) {
-            const url = `https://ghcr.io/v2/${image}/manifests/${v.digest}`;
-            try {
-                const response = await fetch(url, {
-                    headers: { Authorization: `Bearer ${bearer}`, Accept: MANIFEST_TYPES }
-                });
-                if (!response.ok) {
-                    core.warning(`Manifest ${v.digest}: HTTP ${response.status}`);
-                    continue;
-                }
-                const manifest = (await response.json());
-                children.set(v.digest, (manifest.manifests ?? []).map(m => m.digest));
-            }
-            catch (error) {
-                core.warning(`Manifest ${v.digest}: ${String(error)}`);
-            }
-        }
-    };
-    await Promise.all(Array.from({ length: 8 }, worker));
-    return children;
-}
-async function remove(api, target, version) {
-    try {
-        await api.delete(`${target.packagesPath}/packages/container/` +
-            `${encodeURIComponent(target.packageName)}/versions/${version.id}`);
-    }
-    catch (error) {
-        if (error instanceof HttpError &&
-            (error.status === 403 || error.status === 404)) {
-            throw new Error(`Not allowed to delete ${target.packageName} versions. On the ` +
-                `package's page, under "Manage Actions access", give ` +
-                `${target.owner}/${target.repo} the Admin role. (${error.message})`);
-        }
-        throw error;
-    }
-}
-function describe(version) {
-    const tags = version.tags.length > 0 ? version.tags.join(', ') : '(untagged)';
-    return `${tags} ${version.digest.slice(0, 19)} ${version.created.slice(0, 10)}`;
-}
-async function summarize(verdicts, target, dryRun) {
-    const count = (kind, removed) => String(verdicts.filter(v => v.kind === kind && v.remove === removed).length);
-    const tagged = verdicts
-        .filter(v => v.kind === 'tagged')
-        .sort((a, b) => b.version.created.localeCompare(a.version.created));
-    const orphanDates = verdicts
-        .filter(v => v.kind === 'orphan')
-        .map(v => v.version.created.slice(0, 10))
-        .sort();
-    const verb = dryRun ? 'Would delete' : 'Delete';
-    await core.summary
-        .addHeading(`${target.packageName} image cleanup${dryRun ? ' (dry run)' : ''}`)
-        .addTable([
-        [
-            { data: 'Versions', header: true },
-            { data: 'Keep', header: true },
-            { data: verb, header: true }
-        ],
-        ['Tagged images', count('tagged', false), count('tagged', true)],
-        ['Untagged images', count('orphan', false), count('orphan', true)],
-        [
-            'Platform images and attestations',
-            count('part', false),
-            count('part', true)
-        ]
-    ])
-        .addHeading('Tagged images', 3)
-        .addTable([
-        [
-            { data: 'Tags', header: true },
-            { data: 'Created', header: true },
-            { data: 'Action', header: true },
-            { data: 'Why', header: true }
-        ],
-        ...tagged.map(v => [
-            v.version.tags.join(', '),
-            v.version.created.slice(0, 10),
-            v.remove ? verb : 'Keep',
-            v.reason
-        ])
-    ])
-        .addHeading('Untagged images', 3)
-        .addRaw(orphanDates.length === 0
-        ? 'None.'
-        : `${orphanDates.length} untagged images, created ${orphanDates[0]} ` +
-            `to ${orphanDates.at(-1)}. A deployment may still pin one by ` +
-            'digest. They are deleted only with `orphans: delete`.', true)
-        .write();
-}
-async function run() {
-    const token = core.getInput('token', { required: true });
-    const api = new GitHub(token);
-    const [owner, repo] = (process.env['GITHUB_REPOSITORY'] ?? '').split('/');
-    if (!owner || !repo) {
-        throw new Error('GITHUB_REPOSITORY is not set');
-    }
-    const dryRun = core.getBooleanInput('dry-run');
-    const orphans = core.getInput('orphans');
-    if (orphans !== 'report' && orphans !== 'delete') {
-        throw new Error(`orphans must be "report" or "delete", not "${orphans}"`);
-    }
-    const account = await api.get(`/users/${owner}`);
-    const target = {
-        owner,
-        repo,
-        packageName: core.getInput('package') || repo,
-        packagesPath: account.type === 'Organization' ? `/orgs/${owner}` : `/users/${owner}`
-    };
-    const defaultBranch = core.getInput('default-branch') ||
-        (await api.get(`/repos/${owner}/${repo}`))
-            .default_branch;
-    const keepTags = core.getInput('keep-tags');
-    const settings = {
-        defaultBranch,
-        keepTags: keepTags ? new RegExp(keepTags) : undefined,
-        keepDays: wholeNumber('keep-days'),
-        keepCount: wholeNumber('keep-count'),
-        deleteOrphans: orphans === 'delete',
-        orphanMinAgeDays: wholeNumber('orphan-min-age-days'),
-        now: new Date()
-    };
-    const versions = await listVersions(api, target);
-    core.info(`${versions.length} versions of ${owner}/${target.packageName}`);
-    const facts = {
-        pulls: await listPulls(api, target),
-        onDefaultBranch: await onDefaultBranch(api, target, defaultBranch, versions),
-        children: await readChildren(target, await registryToken(target, token), versions)
-    };
-    const verdicts = (0, plan_1.plan)(versions, settings, facts);
-    for (const v of verdicts.filter(v => v.kind !== 'part')) {
-        const action = v.remove ? 'DELETE' : 'keep  ';
-        core.info(`${action} ${describe(v.version)}: ${v.reason}`);
-    }
-    await summarize(verdicts, target, dryRun);
-    // Index before its platform images, so no image is ever left half deleted.
-    const order = ['tagged', 'orphan', 'part'];
-    const doomed = verdicts
-        .filter(v => v.remove)
-        .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));
-    if (!dryRun) {
-        for (const v of doomed) {
-            await remove(api, target, v.version);
-        }
-    }
-    core.info(`${dryRun ? 'Would delete' : 'Deleted'} ${doomed.length} of ` +
-        `${versions.length} versions`);
-    core.setOutput('planned', doomed.length);
-    core.setOutput('deleted', dryRun ? 0 : doomed.length);
-}
-run().catch((error) => {
-    core.setFailed(error instanceof Error ? error.message : String(error));
-});
-
-
-/***/ }),
-
-/***/ 9251:
-/***/ ((__unused_webpack_module, exports) => {
-
-"use strict";
-
-// Decides which container package versions to delete. Pure: index.ts gathers
-// the facts (versions, pull requests, commits, manifests) and performs the
-// deletions, so this file has no I/O and can be tested with plain data.
-Object.defineProperty(exports, "__esModule", ({ value: true }));
-exports.branchTag = branchTag;
-exports.plan = plan;
-const SHA_TAG = /^sha-([0-9a-f]{7,40})$/;
-const PR_TAG = /^pr-(\d+)$/;
-// 1, 1.2, 1.2.3, v1.2.3, 1.3.0-rc.1, 1.2.3+build.5
-const VERSION_TAG = /^v?\d+(\.\d+){0,2}([-+][0-9A-Za-z.-]+)?$/;
-const DAY_MS = 24 * 60 * 60 * 1000;
-/**
- * The image tag a branch is published under: characters Docker tags don't
- * allow become `-`, leading `.` and `-` are dropped, and the result is cut to
- * Docker's 128-character limit. `feat/x` becomes `feat-x`.
- */
-function branchTag(branch) {
-    return branch
-        .replace(/[^A-Za-z0-9_.-]/g, '-')
-        .replace(/^[.-]+/, '')
-        .slice(0, 128);
-}
-function judgeTag(tag, settings, facts) {
-    if (tag === 'latest' || tag === branchTag(settings.defaultBranch)) {
-        return { keep: true, reason: `tagged ${tag}` };
-    }
-    if (VERSION_TAG.test(tag)) {
-        return { keep: true, reason: `release ${tag}` };
-    }
-    if (settings.keepTags?.test(tag)) {
-        return { keep: true, reason: `${tag} matches keep-tags` };
-    }
-    const sha = SHA_TAG.exec(tag)?.[1];
-    if (sha !== undefined) {
-        const head = facts.pulls.find(p => p.open && p.headSha.startsWith(sha));
-        if (head) {
-            return { keep: true, reason: `head of open PR #${head.number}` };
-        }
-        const onDefault = facts.onDefaultBranch.get(sha);
-        if (onDefault === undefined) {
-            return { keep: true, reason: `commit ${sha} could not be looked up` };
-        }
-        if (onDefault) {
-            return { defaultBranchBuild: true };
-        }
-        return {
-            keep: false,
-            reason: `${tag}: not on ${settings.defaultBranch} and not an open PR's head`
-        };
-    }
-    const prNumber = PR_TAG.exec(tag)?.[1];
-    const pulls = prNumber === undefined
-        ? facts.pulls.filter(p => branchTag(p.headRef) === tag)
-        : facts.pulls.filter(p => p.number === Number(prNumber));
-    if (pulls.length === 0) {
-        // Not a PR's branch: a tag someone pushed on purpose, such as `dev`.
-        return { keep: true, reason: `${tag} is not a PR branch` };
-    }
-    const open = pulls.find(p => p.open);
-    if (open) {
-        return { keep: true, reason: `PR #${open.number} is open` };
-    }
-    const numbers = pulls.map(p => `#${p.number}`).join(', ');
-    return { keep: false, reason: `${tag}: PR ${numbers} closed` };
-}
-function ageDays(version, now) {
-    return (now.getTime() - new Date(version.created).getTime()) / DAY_MS;
-}
-function newestFirst(a, b) {
-    return b.created.localeCompare(a.created);
-}
-/** All digests reachable from `roots` through `children`, roots excluded. */
-function parts(roots, facts) {
-    const found = new Set();
-    const queue = [...roots];
-    for (let digest = queue.pop(); digest !== undefined; digest = queue.pop()) {
-        for (const child of facts.children.get(digest) ?? []) {
-            if (!found.has(child)) {
-                found.add(child);
-                queue.push(child);
-            }
-        }
-    }
-    return found;
-}
-function plan(versions, settings, facts) {
-    const verdicts = [];
-    const defaultBranchBuilds = [];
-    for (const version of versions.filter(v => v.tags.length > 0)) {
-        const tagVerdicts = version.tags.map(t => judgeTag(t, settings, facts));
-        const keep = tagVerdicts.find(t => 'keep' in t && t.keep);
-        if (keep && 'reason' in keep) {
-            verdicts.push({
-                version,
-                kind: 'tagged',
-                remove: false,
-                reason: keep.reason
-            });
-            continue;
-        }
-        // A closed PR's tag outweighs a sha tag on the default branch: merging
-        // with a merge commit puts the PR's head commit on the default branch,
-        // but the default-branch build is the merge commit's image.
-        const stale = tagVerdicts.flatMap(t => ('keep' in t ? [t.reason] : []));
-        if (stale.length > 0) {
-            const reason = stale.join('; ');
-            verdicts.push({ version, kind: 'tagged', remove: true, reason });
-        }
-        else {
-            defaultBranchBuilds.push(version);
-        }
-    }
-    defaultBranchBuilds.sort(newestFirst).forEach((version, index) => {
-        const branch = settings.defaultBranch;
-        if (index < settings.keepCount) {
-            const reason = `one of the newest ${settings.keepCount} ${branch} builds`;
-            verdicts.push({ version, kind: 'tagged', remove: false, reason });
-        }
-        else if (ageDays(version, settings.now) < settings.keepDays) {
-            const reason = `${branch} build younger than ${settings.keepDays} days`;
-            verdicts.push({ version, kind: 'tagged', remove: false, reason });
-        }
-        else {
-            const reason = `${branch} build older than ${settings.keepDays} days`;
-            verdicts.push({ version, kind: 'tagged', remove: true, reason });
-        }
-    });
-    const kept = verdicts.filter(v => !v.remove).map(v => v.version.digest);
-    const removed = verdicts.filter(v => v.remove).map(v => v.version.digest);
-    const keptParts = parts(kept, facts);
-    const removedParts = parts(removed, facts);
-    const untagged = versions.filter(v => v.tags.length === 0);
-    // Without every kept image's manifest, an untagged version could be one of
-    // its platform images: delete nothing untagged.
-    const unreadable = kept.find(digest => !facts.children.has(digest));
-    if (unreadable !== undefined) {
-        const reason = `manifest of kept image ${unreadable} unreadable`;
-        for (const version of untagged) {
-            verdicts.push({ version, kind: 'part', remove: false, reason });
-        }
-        return verdicts;
-    }
-    const orphans = [];
-    for (const version of untagged) {
-        if (keptParts.has(version.digest)) {
-            const reason = 'part of a kept image';
-            verdicts.push({ version, kind: 'part', remove: false, reason });
-        }
-        else if (removedParts.has(version.digest)) {
-            const reason = 'part of a deleted image';
-            verdicts.push({ version, kind: 'part', remove: true, reason });
-        }
-        else {
-            orphans.push(version);
-        }
-    }
-    // An orphan is an untagged image whose tag moved on, such as an old `dev`.
-    // A deployment may still pin it by digest, so orphans are only reported
-    // unless deleteOrphans is set.
-    const orphanParts = parts(orphans.map(o => o.digest), facts);
-    const removedOrphans = new Set();
-    const keptOrphans = new Set();
-    for (const version of orphans.filter(o => !orphanParts.has(o.digest))) {
-        const old = ageDays(version, settings.now) >= settings.orphanMinAgeDays;
-        const remove = settings.deleteOrphans && old;
-        (remove ? removedOrphans : keptOrphans).add(version.digest);
-        const reason = remove
-            ? `untagged image older than ${settings.orphanMinAgeDays} days`
-            : 'untagged image (reported, not deleted)';
-        verdicts.push({ version, kind: 'orphan', remove, reason });
-    }
-    const removedOrphanParts = parts(removedOrphans, facts);
-    const keptOrphanParts = parts(keptOrphans, facts);
-    for (const version of orphans.filter(o => orphanParts.has(o.digest))) {
-        const remove = removedOrphanParts.has(version.digest) &&
-            !keptOrphanParts.has(version.digest);
-        const reason = remove
-            ? 'part of a deleted untagged image'
-            : 'part of an untagged image';
-        verdicts.push({ version, kind: 'part', remove, reason });
-    }
-    return verdicts;
-}
-
-
-/***/ }),
-
 /***/ 2613:
 /***/ ((module) => {
 
@@ -32732,7 +32732,7 @@ module.exports = require("util");
 /******/ 	// startup
 /******/ 	// Load entry module and return exports
 /******/ 	// This entry module is referenced by other modules so it can't be inlined
-/******/ 	var __webpack_exports__ = __nccwpck_require__(3018);
+/******/ 	var __webpack_exports__ = __nccwpck_require__(6487);
 /******/ 	module.exports = __webpack_exports__;
 /******/ 	
 /******/ })()
