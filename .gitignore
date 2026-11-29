@@ -19,3 +19,6 @@ node_modules/
 # TypeScript
 *.tsbuildinfo
 tsconfig.tsbuildinfo
+
+# tsc output that ncc bundles into dist/
+lib/

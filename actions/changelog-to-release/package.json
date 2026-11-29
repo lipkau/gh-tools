@@ -4,7 +4,7 @@
   "description": "Convert changelog entry to release body with emoji support and section sorting",
   "main": "dist/index.js",
   "scripts": {
-    "build": "ncc build src/index.ts -o dist --license licenses.txt",
+    "build": "tsc -p . && ncc build lib/index.js -o dist --license licenses.txt",
     "test": "node tests/test-runner.js full",
     "test:success": "node tests/test-runner.js success",
     "test:error": "node tests/test-runner.js error"

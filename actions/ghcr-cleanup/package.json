@@ -4,7 +4,7 @@
   "description": "Delete a repository's stale container images from GHCR without breaking multi-platform images",
   "main": "dist/index.js",
   "scripts": {
-    "build": "ncc build src/index.ts -o dist --license licenses.txt",
+    "build": "tsc -p . && ncc build lib/index.js -o dist --license licenses.txt",
     "test": "node --test tests/plan.test.mjs"
   },
   "repository": {
