@@ -32,8 +32,9 @@ old default-branch builds, without breaking multi-platform images.
 repositories. It waits 1 day before proposing a patch release and 3 days for any other release,
 except for lipkau's own actions and images and for GHCR images, which have no release dates. It opens
 one pull request per update and merges minor, patch and digest updates once CI passes. Majors and
-0.x minor releases get pull requests that wait for a review. Extend it from a repository's
-`renovate.json`:
+0.x minor releases get pull requests that wait for a review. Lock file maintenance runs on Mondays
+and merges once CI passes; npm regenerates the lock file only from releases that are at least 3 days
+old. Extend it from a repository's `renovate.json`:
 
 ```json
 { "extends": ["github>lipkau/gh-tools//renovate/default"] }
