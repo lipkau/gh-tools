@@ -11,6 +11,7 @@
     "**/lib",
     "**/dist",
     "**/tests/**/*.js",
-    "**/tests/**/*.mjs"
+    "**/tests/**/*.mjs",
+    "**/tests/**/*.cjs"
   ]
 }

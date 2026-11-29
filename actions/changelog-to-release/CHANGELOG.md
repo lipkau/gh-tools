@@ -3,6 +3,13 @@
 > **Note:** This action is based on [@MatteoCampinoti94/changelog-to-release](https://github.com/MatteoCampinoti94/changelog-to-release).
 > This changelog continues from his last release v1.0.3.
 
+## v1.1.2
+
+### Dependencies
+
+- Update `@actions/core` to v3. It ships only as an ES module, so the action is now bundled as an
+  ES module too
+
 ## v1.1.1
 
 ### Fixes

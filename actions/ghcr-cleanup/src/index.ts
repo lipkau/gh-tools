@@ -7,7 +7,7 @@ import {
   plan,
   type Settings,
   type Verdict
-} from './plan'
+} from './plan.js'
 
 const MANIFEST_TYPES = [
   'application/vnd.oci.image.index.v1+json',
