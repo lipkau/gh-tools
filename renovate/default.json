@@ -6,9 +6,11 @@
   "timezone": "Europe/Berlin",
   "internalChecksFilter": "strict",
   "labels": ["dependencies"],
+  "minimumReleaseAgePackageManagerSync": true,
   "lockFileMaintenance": {
-    "description": "The hosted app runs a repository it has never merged a PR in only once a day, at no fixed time, so a few hours' window is usually missed. Allow all of Monday",
-    "schedule": ["* * * * 1"]
+    "description": "Weekly, all of Monday: the hosted app runs a repository it has never merged a PR in only once a day, at no fixed time. npm regenerates the lock file with --before set to minimumReleaseAge ago, so transitive dependencies wait like direct ones. Only with minimumReleaseAgePackageManagerSync (experimental) does Renovate count that as the wait, instead of holding the branch for release dates a lock file has none of. Updates stay inside the declared ranges, so they merge once CI passes",
+    "schedule": ["* * * * 1"],
+    "automerge": true
   },
   "packageRules": [
     {
