@@ -4,23 +4,38 @@
   "extends": ["config:best-practices", ":semanticCommits"],
   "minimumReleaseAge": "3 days",
   "timezone": "Europe/Berlin",
-  "schedule": ["before 7am on monday"],
   "internalChecksFilter": "strict",
   "labels": ["dependencies"],
+  "lockFileMaintenance": {
+    "description": "The hosted app runs a repository it has never merged a PR in only once a day, at no fixed time, so a few hours' window is usually missed. Allow all of Monday",
+    "schedule": ["* * * * 1"]
+  },
   "packageRules": [
     {
-      "description": "One pull request for every minor, patch and digest update, merged once CI passes",
+      "description": "Patch releases mostly fix bugs and CVEs, so wait only 1 day for them",
+      "matchUpdateTypes": ["patch"],
+      "minimumReleaseAge": "1 day"
+    },
+    {
+      "description": "The waiting period guards against a compromised upstream release. The owner's own actions and images are built by their own CI, so propose them at once",
+      "matchPackageNames": ["lipkau/**", "ghcr.io/lipkau/**"],
+      "minimumReleaseAge": "0 days"
+    },
+    {
+      "description": "GHCR returns no release dates, and Renovate holds an update it can't date forever, so propose GHCR updates without the waiting period",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/**"],
+      "minimumReleaseAgeBehaviour": "timestamp-optional"
+    },
+    {
+      "description": "Merge minor, patch and digest updates once CI passes",
       "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
-      "groupName": "non-major dependencies",
-      "groupSlug": "non-major",
       "automerge": true
     },
     {
-      "description": "A 0.x release may break anything, so those updates get their own pull request for review",
-      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "description": "In 0.x a minor release may break things, so it waits for a review. A 0.x patch or a digest update doesn't",
       "matchCurrentVersion": "/^v?0\\./",
-      "groupName": "0.x dependencies",
-      "groupSlug": "zerover",
+      "matchUpdateTypes": ["minor"],
       "automerge": false
     }
   ]

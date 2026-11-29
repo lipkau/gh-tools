@@ -29,9 +29,11 @@ old default-branch builds, without breaking multi-platform images.
 ## 🔧 Renovate preset
 
 [`renovate/default.json`](renovate/default.json) holds the Renovate settings shared by lipkau's
-repositories. It waits 3 days before proposing a release, then opens one weekly pull request for
-minor, patch and digest updates and merges it once CI passes. Updates of 0.x versions and majors get
-pull requests that wait for a review. Extend it from a repository's `renovate.json`:
+repositories. It waits 1 day before proposing a patch release and 3 days for any other release,
+except for lipkau's own actions and images and for GHCR images, which have no release dates. It opens
+one pull request per update and merges minor, patch and digest updates once CI passes. Majors and
+0.x minor releases get pull requests that wait for a review. Extend it from a repository's
+`renovate.json`:
 
 ```json
 { "extends": ["github>lipkau/gh-tools//renovate/default"] }
