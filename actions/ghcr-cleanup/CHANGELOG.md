@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.1
+
+### Dependencies
+
+- Update `@actions/core` to v3. It ships only as an ES module, so the action is now bundled as an
+  ES module too
+
 ## v1.0.0
 
 ### Features
