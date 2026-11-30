@@ -5,6 +5,7 @@ on:
     paths: &test_paths
       - actions/container-image/**
       - scripts/**
+      - .python-version
       - .github/workflows/test-container-image.yml
   push:
     branches: [main]

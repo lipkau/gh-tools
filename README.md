@@ -48,6 +48,50 @@ Extend the preset from a repository's `renovate.json`:
 { "extends": ["github>lipkau/gh-tools//renovate/default"] }
 ```
 
+## Automatic container releases
+
+Versioned image repositories call `release-check.yml` before their image job and
+`release-container.yml` after it. Pin both workflows by SHA. The check takes a newline-delimited
+list of paths affecting the shipped image. Pass its `paths` output and the image job's `digest`
+output to the release workflow so both jobs use the same path list. Include both jobs in
+`CI result`. Image publishing, releasing and cleanup use the same `ghcr-publish` job queue.
+
+Set up the labels with `scripts/setup-release-labels.sh OWNER/REPO` and add
+`github>lipkau/gh-tools//renovate/container-release` to the versioned repo's Renovate config.
+Keep squash and merge commits available as appropriate. Rebase merges and direct pushes may
+leave shipped commits without the exact merged PR association the release check requires.
+
+For a shipped change, apply exactly one compatibility label before merging:
+
+| Label           | Use it for                                                                 |
+| --------------- | -------------------------------------------------------------------------- |
+| `release:patch` | Backward-compatible repairs and maintenance                                |
+| `release:minor` | Backward-compatible features                                               |
+| `release:major` | Changes that require users to change an existing deployment or integration |
+
+The Renovate preset labels updates to shipped dependencies. Updates to development dependencies
+and lockfile maintenance get no release label by default. A repository that ships from a lockfile
+can set a rule for that lockfile. Changes limited to the Python `dev` extra, development dependency groups, or known lint,
+type-check, and test settings in `pyproject.toml` do not count as shipped changes.
+
+The check runs on PRs and again on the default branch before the image can publish. Release
+creation rechecks the labels and records the decisions in the Git tag. A missing or ambiguous
+classification stops publication. The pipeline requires an approved stable release baseline.
+If a merged PR needs a label corrected, fix it on that PR and rerun the newest blocked
+default-branch run. If that run can't be rerun, dispatch CI on the default branch.
+An interrupted release on a tagged commit reuses the reserved version and published digest.
+
+Disable image builds on Git tag pushes and tag dispatches in automatic release repositories.
+For an initial baseline or a shipped commit without a matching PR, review the unpublished
+changes and get approval to tag the current default-branch commit. CI on the default branch
+publishes that explicit version.
+
+Run the release check before lint, tests and image builds. For PR feedback, use a small
+`workflow_run` caller that listens for completion of `.github/workflows/ci.yml` and calls `release-feedback.yml`.
+The notifier posts or updates one bot comment for a rejected classification and removes it
+after a successful check. It uses GitHub's run and PR metadata, so its comment permission also
+works for fork PRs without downloading anything from the PR's run.
+
 ## 📖 Quick Start
 
 Each action is self-contained and can be used independently. Simply reference the action in your workflow:
@@ -124,42 +168,3 @@ Please feel free to open an issue or submit a pull request.
 ---
 
 **Made with ❤️ by [lipkau](https://github.com/lipkau)**
-
-## Automatic container releases
-
-Versioned image repositories call `release-check.yml` before their image job and
-`release-container.yml` after it. Pin both workflows by SHA. The check takes a newline-delimited
-list of paths affecting the shipped image. Pass its `paths` output and the image job's `digest`
-output to the release workflow so both jobs use the same path list. Include both jobs in
-`CI result`. Image publishing, releasing and cleanup use the same `ghcr-publish` job queue.
-
-Set up the labels with `scripts/setup-release-labels.sh OWNER/REPO` and add
-`github>lipkau/gh-tools//renovate/container-release` to the versioned repo's Renovate config.
-Keep squash and merge commits available as appropriate. Rebase merges and direct pushes may
-leave shipped commits without the exact merged PR association the release check requires.
-
-For a shipped change, apply exactly one compatibility label before merging:
-
-| Label           | Use it for                                                                 |
-| --------------- | -------------------------------------------------------------------------- |
-| `release:patch` | Backward-compatible repairs and maintenance                                |
-| `release:minor` | Backward-compatible features                                               |
-| `release:major` | Changes that require users to change an existing deployment or integration |
-
-The Renovate preset labels updates to shipped dependencies. Updates to development dependencies
-and lockfile maintenance get no release label by default. A repository that ships from a lockfile
-can set a rule for that lockfile. A change limited to the Python `dev` extra in
-`pyproject.toml` does not count as a shipped change.
-
-The check runs on PRs and again on the default branch before the image can publish. Release
-creation rechecks the labels and records the decisions in the Git tag. A missing or ambiguous
-classification stops publication. The pipeline requires an approved stable release baseline.
-If a merged PR needs a label corrected, fix it on that PR and rerun the newest blocked
-default-branch run. If that run can't be rerun, dispatch CI on the default branch.
-An interrupted release on a tagged commit reuses the reserved version and published digest.
-
-Run the release check before lint, tests and image builds. For PR feedback, use a small
-`workflow_run` caller that listens for completed CI runs and calls `release-feedback.yml`.
-The notifier posts or updates one bot comment for a rejected classification and removes it
-after a successful check. It uses GitHub's run and PR metadata, so its comment permission also
-works for fork PRs without downloading anything from the PR's run.

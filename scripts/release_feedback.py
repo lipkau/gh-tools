@@ -2,10 +2,9 @@
 
 import json
 import os
-import subprocess
 from urllib.parse import urlencode
 
-from image_tags import github
+from github_api import github, request
 
 MARKER = "<!-- gh-tools:release-check -->"
 BOT = "github-actions[bot]"
@@ -46,23 +45,6 @@ def update_comment(number, body):
             request("POST", path, body)
 
 
-def request(method, path, body=None):
-    command = [
-        "gh",
-        "api",
-        "--method",
-        method,
-        f"repos/{os.environ['GITHUB_REPOSITORY']}/{path}",
-    ]
-    data = None
-    if body is not None:
-        command.extend(["--input", "-"])
-        data = json.dumps({"body": body})
-    subprocess.run(
-        command, input=data, text=True, stdout=subprocess.DEVNULL, check=True
-    )
-
-
 def notify(run, branch):
     if run["event"] != "pull_request" or not run["head_repository"]:
         return
@@ -72,7 +54,7 @@ def notify(run, branch):
     attempts = f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs"
     checks = records(
         attempts,
-        'select(.name == "Classify release changes / check") | {conclusion, html_url, steps}',
+        'select(any(.steps[]?; .name == "Reject malformed pull request")) | {conclusion, html_url, steps}',
         items=".jobs[]",
     )
     check = next(iter(checks), None)

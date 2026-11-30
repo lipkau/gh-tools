@@ -8,7 +8,8 @@ import tomllib
 from dataclasses import dataclass
 from time import sleep
 
-from image_tags import STABLE_VERSION, github
+from github_api import github
+from image_tags import STABLE_VERSION
 
 LEVELS = ("patch", "minor", "major")
 RENOVATE = "renovate[bot]"
@@ -37,8 +38,33 @@ def stable_tags(*filters):
     return [tag for tag in tags.splitlines() if STABLE_VERSION.fullmatch(tag)]
 
 
+def validate_paths(base, revision, paths):
+    empty = git("hash-object", "-t", "tree", os.devnull)
+    for path in paths:
+        if path.startswith((":!", ":^")) or re.match(r"^:\([^)]*\bexclude\b", path):
+            continue
+        if not any(
+            git("diff", "--name-only", empty, sha, "--", path)
+            for sha in (base, revision)
+        ):
+            raise ValueError(
+                f"Shipped path {path!r} matches no files in either revision."
+            )
+
+
 def shipped_project(revision, path):
     config = tomllib.loads(git("show", f"{revision}:{path}"))
+    groups = config.get("dependency-groups", {})
+    for group in ("dev", "test", "lint", "typing", "docs"):
+        groups.pop(group, None)
+    if not groups:
+        config.pop("dependency-groups", None)
+    tools = config.get("tool", {})
+    for tool in ("ruff", "pyright", "pytest", "coverage", "mypy", "black", "isort"):
+        tools.pop(tool, None)
+    if not tools:
+        config.pop("tool", None)
+
     project = config.get("project", {})
     extras = project.get("optional-dependencies", {})
     extras.pop("dev", None)
@@ -111,14 +137,15 @@ def verify_renovate_label(number, label):
         )
 
 
-def pull_request(number):
-    # Renovate can add labels after the opening event has started CI.
-    for attempt in range(7):
-        pr = json.loads(github(f"pulls/{number}", PR_FIELDS))
-        if pr["author"] != RENOVATE or release_labels(pr) or attempt == 6:
-            return pr
-        sleep(5)
-    raise AssertionError("unreachable")
+def pull_request(number, *, wait_for_label):
+    pr = json.loads(github(f"pulls/{number}", PR_FIELDS))
+    if wait_for_label and pr["author"] == RENOVATE:
+        for _ in range(6):
+            if release_labels(pr):
+                break
+            sleep(5)
+            pr = json.loads(github(f"pulls/{number}", PR_FIELDS))
+    return pr
 
 
 def merged_pull_request(sha, branch):
@@ -129,7 +156,9 @@ def merged_pull_request(sha, branch):
     matches = github(f"commits/{sha}/pulls", query, paginate=True).splitlines()
     if len(matches) != 1:
         raise ValueError(
-            f"Shipped commit {sha} must match exactly one PR merged into {branch}."
+            f"Shipped commit {sha} must match exactly one PR merged into {branch}. "
+            "For a direct push or unmatched merge, review the unpublished changes, "
+            "approve an explicit version tag on the current default branch, then rerun main CI."
         )
     return json.loads(matches[0])
 
@@ -155,7 +184,10 @@ def release_plan(revision, versions, paths, branch):
 
     previous = versions[0]
     base = git("rev-parse", f"{previous}^{{commit}}")
-    if not is_ancestor(base, revision) or not shipped_change(base, revision, paths):
+    if not is_ancestor(base, revision):
+        return None
+    validate_paths(base, revision, paths)
+    if not shipped_change(base, revision, paths):
         return None
 
     decisions = {}
@@ -187,8 +219,12 @@ def report(message):
 def check(paths, branch, number):
     revision = git("rev-parse", "HEAD")
     if number:
-        shipped = shipped_change(f"{revision}^1", revision, paths)
-        if level := classify(pull_request(number), shipped=shipped):
+        base = f"{revision}^1"
+        validate_paths(base, revision, paths)
+        shipped = shipped_change(base, revision, paths)
+        if level := classify(
+            pull_request(number, wait_for_label=shipped), shipped=shipped
+        ):
             report(f"PR #{number}: {level}")
         return
 
@@ -206,7 +242,7 @@ def parse_paths(value):
     return paths
 
 
-if __name__ == "__main__":
+def main():
     number = os.environ.get("PR_NUMBER")
     try:
         check(
@@ -220,3 +256,7 @@ if __name__ == "__main__":
         report(str(error))
         with open(output_path, "a") as output:
             print("invalid=true", file=output)
+
+
+if __name__ == "__main__":
+    main()

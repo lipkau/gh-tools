@@ -1,11 +1,11 @@
 """Tag a checked commit and release the image already built by its CI run."""
 
-import argparse
 import os
 import re
 import subprocess
 
-from image_tags import find_release, github, login
+from github_api import github
+from image_tags import find_release, login
 from release_policy import (
     git,
     is_ancestor,
@@ -38,7 +38,7 @@ def series_aliases(version, versions):
     major, minor, _ = version[1:].split(".")
     for alias in (f"{major}.{minor}", major):
         newest = next((tag for tag in versions if tag.startswith(f"v{alias}.")), None)
-        if newest in (None, version):
+        if newest == version:
             yield alias
 
 
@@ -98,21 +98,14 @@ def release(repo, registry, digest, paths):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--image", required=True)
-    parser.add_argument("--digest", required=True)
-    parser.add_argument(
-        "--paths", required=True, help="Newline-delimited Git pathspecs"
-    )
-    args = parser.parse_args()
-    if not re.fullmatch(r"sha256:[a-f0-9]{64}", args.digest):
-        parser.error("--digest must be an image digest")
-    paths = parse_paths(args.paths)
+    digest = os.environ["DIGEST"]
+    if not re.fullmatch(r"sha256:[a-f0-9]{64}", digest):
+        raise ValueError("DIGEST must be an image digest")
     release(
         os.environ["GITHUB_REPOSITORY"],
-        login(args.image, write=True),
-        args.digest,
-        paths,
+        login(os.environ["IMAGE"], write=True),
+        digest,
+        parse_paths(os.environ["RELEASE_PATHS"]),
     )
 
 

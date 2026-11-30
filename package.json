@@ -27,7 +27,7 @@
     "test": "npm test --workspaces",
     "audit": "better-npm-audit audit",
     "clean": "rm -rf actions/*/dist actions/*/lib packages/*/node_modules node_modules",
-    "check:python": "ruff check scripts && ruff format --check scripts && pyright --project pyrightconfig.json"
+    "check:python": "ruff check scripts && ruff format --check scripts && pyright"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",

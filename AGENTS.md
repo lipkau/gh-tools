@@ -30,5 +30,6 @@ Pushing a tag publishes, so ask first.
 
 ## Renovate preset
 
-`renovate/default.json` is read by every repository's Renovate. Validate a change with
-`npx --package renovate -- renovate-config-validator renovate/default.json`.
+`renovate/default.json` is read by every repository's Renovate. Run
+`renovate-config-validator renovate/default.json renovate/container-release.json` after
+editing either shared preset.
