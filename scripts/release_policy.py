@@ -4,6 +4,7 @@ import json
 import os
 import re
 import subprocess
+import tomllib
 from dataclasses import dataclass
 from time import sleep
 
@@ -36,8 +37,27 @@ def stable_tags(*filters):
     return [tag for tag in tags.splitlines() if STABLE_VERSION.fullmatch(tag)]
 
 
+def shipped_project(revision, path):
+    config = tomllib.loads(git("show", f"{revision}:{path}"))
+    project = config.get("project", {})
+    extras = project.get("optional-dependencies", {})
+    extras.pop("dev", None)
+    if not extras:
+        project.pop("optional-dependencies", None)
+    return config
+
+
 def shipped_change(base, revision, paths):
-    return bool(git("diff", "--name-only", base, revision, "--", *paths))
+    diff = ("diff", "--name-only", "--no-renames")
+    changed = git(*diff, "-z", base, revision, "--", *paths).split("\0")
+    for path in filter(None, changed):
+        if path.rsplit("/", 1)[-1] != "pyproject.toml":
+            return True
+        if git(*diff, "--diff-filter=AD", base, revision, "--", path):
+            return True
+        if shipped_project(base, path) != shipped_project(revision, path):
+            return True
+    return False
 
 
 def release_labels(pr):

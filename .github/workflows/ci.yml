@@ -29,6 +29,13 @@ jobs:
       - run: npm run build
 
       - run: npm test
+      - name: Install Python check tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/python-checks"
+          "$RUNNER_TEMP/python-checks/bin/python" -m pip install -r requirements-dev.txt
+          echo "$RUNNER_TEMP/python-checks/bin" >> "$GITHUB_PATH"
+
+      - run: npm run check:python
       - run: python3 -m unittest discover -s scripts
 
       - name: Check for uncommitted changes

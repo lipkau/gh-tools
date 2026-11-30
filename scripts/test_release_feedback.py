@@ -6,7 +6,7 @@ from release_feedback import MARKER, matching_pull_request, notify, update_comme
 
 class ReleaseFeedbackTests(unittest.TestCase):
     def setUp(self):
-        self.run = {
+        self.workflow_run = {
             "id": 5,
             "run_attempt": 2,
             "event": "pull_request",
@@ -24,7 +24,7 @@ class ReleaseFeedbackTests(unittest.TestCase):
                 {"number": 124, "sha": "current"},
             ],
         ) as api:
-            self.assertEqual(matching_pull_request(self.run, "main"), 124)
+            self.assertEqual(matching_pull_request(self.workflow_run, "main"), 124)
         self.assertIn("head=fork-owner%3Afeature%2Fbranch", api.call_args.args[0])
 
     def test_only_a_classification_rejection_posts_feedback(self):
@@ -38,12 +38,12 @@ class ReleaseFeedbackTests(unittest.TestCase):
             patch("release_feedback.matching_pull_request", return_value=124),
             patch("release_feedback.update_comment") as comment,
         ):
-            notify(self.run, "main")
+            notify(self.workflow_run, "main")
             comment.assert_not_called()
             job["steps"] = [
                 {"name": "Reject malformed pull request", "conclusion": "failure"}
             ]
-            notify(self.run, "main")
+            notify(self.workflow_run, "main")
             number, body = comment.call_args.args
             self.assertEqual(number, 124)
             self.assertTrue(body.startswith(MARKER))

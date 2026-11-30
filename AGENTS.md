@@ -8,7 +8,8 @@ so a change here reaches them only through Renovate's pull requests.
 
 Run `npm run lint && npm run type-check && npm run build && npm test` before committing. CI also
 fails when `npm run build` changes a committed `dist/`, so commit the rebuilt `dist/`.
-Run `python3 -m unittest discover -s scripts` for the release and tagging scripts.
+For Python changes, install `requirements-dev.txt` in a virtual environment and run
+`npm run check:python && python3 -m unittest discover -s scripts`.
 
 ## Actions
 

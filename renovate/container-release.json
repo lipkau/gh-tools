@@ -1,21 +1,33 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Explicit release labels for repositories using the container release check",
-  "lockFileMaintenance": {
-    "addLabels": ["release:patch"]
-  },
+  "description": "Explicit release labels for shipped dependency updates in versioned images",
   "packageRules": [
     {
+      "matchJsonata": [
+        "manager = 'dockerfile'",
+        "manager = 'pep621' and depType in ['project.dependencies', 'build-system.requires', 'requires-python']",
+        "manager = 'npm' and depType in ['dependencies', 'optionalDependencies']"
+      ],
       "matchUpdateTypes": ["patch", "digest", "pin", "pinDigest", "minor"],
       "addLabels": ["release:patch"]
     },
     {
+      "matchJsonata": [
+        "manager = 'dockerfile'",
+        "manager = 'pep621' and depType in ['project.dependencies', 'build-system.requires', 'requires-python']",
+        "manager = 'npm' and depType in ['dependencies', 'optionalDependencies']"
+      ],
       "matchUpdateTypes": ["minor"],
       "matchCurrentVersion": "/^v?0\\./",
       "addLabels": ["release:review"],
       "automerge": false
     },
     {
+      "matchJsonata": [
+        "manager = 'dockerfile'",
+        "manager = 'pep621' and depType in ['project.dependencies', 'build-system.requires', 'requires-python']",
+        "manager = 'npm' and depType in ['dependencies', 'optionalDependencies']"
+      ],
       "matchUpdateTypes": ["major", "replacement", "rollback", "bump"],
       "addLabels": ["release:review"],
       "automerge": false

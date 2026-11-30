@@ -26,7 +26,8 @@
     "type-check": "tsc --noEmit",
     "test": "npm test --workspaces",
     "audit": "better-npm-audit audit",
-    "clean": "rm -rf actions/*/dist actions/*/lib packages/*/node_modules node_modules"
+    "clean": "rm -rf actions/*/dist actions/*/lib packages/*/node_modules node_modules",
+    "check:python": "ruff check scripts && ruff format --check scripts && pyright --project pyrightconfig.json"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",

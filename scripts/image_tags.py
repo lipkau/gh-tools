@@ -33,7 +33,9 @@ def find_release(registry, version, revision):
         raise ValueError(
             f"Release {version} conflicts with an existing image. Cut a new version."
         )
-    return published, [tag for tag, image in zip(tags, images) if image is None]
+    return published, [
+        tag for tag, image in zip(tags, images, strict=True) if image is None
+    ]
 
 
 def github(path, query, *, paginate=False):

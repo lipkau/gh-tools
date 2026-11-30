@@ -14,6 +14,7 @@ from release_policy import (
     classify,
     merged_pull_request,
     release_plan,
+    shipped_change,
     stable_tags,
 )
 
@@ -143,6 +144,7 @@ class VersionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exactly one"):
             self.decide(app, {})
         plan = self.decide(app, {docs: ["release:major"], app: ["release:patch"]})
+        assert plan is not None
         self.assertEqual(plan.version, "v1.2.4")
 
     def test_highest_level_wins_after_every_shipped_pr_is_classified(self):
@@ -151,6 +153,7 @@ class VersionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exactly one"):
             self.decide(later, {later: ["release:major"]})
         plan = self.decide(later, {app: ["release:minor"], later: ["release:major"]})
+        assert plan is not None
         self.assertEqual(plan.version, "v2.0.0")
 
     def test_stable_baseline_is_required_and_an_existing_tag_resumes(self):
@@ -164,6 +167,20 @@ class VersionTests(unittest.TestCase):
         self.commit("app", "revert me")
         reverted = self.commit("app", "original")
         self.assertIsNone(self.decide(reverted, {}))
+
+    def test_python_dev_extra_updates_do_not_change_shipped_inputs(self):
+        project = '[project]\ndependencies = ["pypdf==6"]\n[project.optional-dependencies]\ndev = ["ruff==0.17.5"]\n'
+        before = self.commit("pyproject.toml", project)
+        dev = self.commit("pyproject.toml", project.replace("0.17.5", "0.17.6"))
+        runtime = self.commit("pyproject.toml", project.replace("pypdf==6", "pypdf==7"))
+        with patch("release_policy.git", self.git):
+            self.assertFalse(shipped_change(before, dev, ["pyproject.toml"]))
+            self.assertTrue(shipped_change(dev, runtime, ["pyproject.toml"]))
+            self.assertTrue(
+                shipped_change(
+                    self.git("rev-parse", f"{before}^1"), before, ["pyproject.toml"]
+                )
+            )
 
     def test_higher_version_on_side_branch_is_not_a_release_baseline(self):
         self.git("checkout", "-q", "--detach")

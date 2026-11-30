@@ -94,9 +94,10 @@ When adding new actions to this repository:
 
 ### Testing
 
-The repository uses Jest with a shared configuration at the root level.
-Each action can have its own test files in a `tests/` directory.
-The Jest configuration automatically detects and runs tests for all actions.
+Run `npm test` for the action tests. For the Python scripts, install
+`requirements-dev.txt` in a virtual environment and activate it. Run
+`npm run check:python` for lint, formatting and type checks, and
+`python3 -m unittest discover -s scripts` for the script tests.
 
 ## Contributing
 
@@ -144,6 +145,11 @@ For a shipped change, apply exactly one compatibility label before merging:
 | `release:patch` | Backward-compatible repairs and maintenance                                |
 | `release:minor` | Backward-compatible features                                               |
 | `release:major` | Changes that require users to change an existing deployment or integration |
+
+The Renovate preset labels updates to shipped dependencies. Updates to development dependencies
+and lockfile maintenance get no release label by default. A repository that ships from a lockfile
+can set a rule for that lockfile. A change limited to the Python `dev` extra in
+`pyproject.toml` does not count as a shipped change.
 
 The check runs on PRs and again on the default branch before the image can publish. Release
 creation rechecks the labels and records the decisions in the Git tag. A missing or ambiguous
