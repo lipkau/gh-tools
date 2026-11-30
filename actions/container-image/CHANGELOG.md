@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.0.0
+
+### Changes
+
+- `latest` follows successful default-branch builds by default. Eligible older builds can advance
+  the aliases without replacing a newer image
+- Publish PR images as `pr-<number>` and `sha-<commit>`, and annotate previews for cleanup after
+  their tags move. Feature branch dispatches publish only their SHA tag
+- Reuse the exact release image on a retry. Conflicting release tags fail the build
+- Provide a reusable workflow that releases the digest already built by the caller
+
 ## v1.1.0
 
 ### Features

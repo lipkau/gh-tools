@@ -19,7 +19,7 @@ and intelligent section sorting.
 ### [**Container Image**](actions/container-image/)
 
 Build a repository's container image and push it to GHCR, with the same tags in every repository:
-branch and commit on every build, semver on releases, and `latest` on the newest release.
+PR number and commit on previews, exact versions on releases, and `latest` on successful default-branch builds.
 
 ### [**GHCR Cleanup**](actions/ghcr-cleanup/)
 
@@ -123,3 +123,35 @@ Please feel free to open an issue or submit a pull request.
 ---
 
 **Made with ❤️ by [lipkau](https://github.com/lipkau)**
+
+## Automatic container releases
+
+After the caller's image job publishes a digest, call
+`lipkau/gh-tools/.github/workflows/release-container.yml` at a pinned commit SHA. Pass the
+digest and a newline-delimited list of repository paths that affect the shipped image. The
+workflow runs on the default branch and releases the exact digest from that run, without
+rebuilding it. For example:
+
+```yaml
+release:
+  needs: image
+  uses: lipkau/gh-tools/.github/workflows/release-container.yml@<commit sha> # container-image/v2.0.0
+  permissions:
+    contents: write
+    packages: write
+    pull-requests: read
+  with:
+    digest: ${{ needs.image.outputs.digest }}
+    paths: |
+      Dockerfile
+      .dockerignore
+      src/
+      pyproject.toml
+```
+
+The image job exports `steps.image.outputs.digest` and uses the same `ghcr-publish` job
+concurrency group as the release and cleanup workflows on non-PR runs, with `queue: max`.
+Add the release job to the caller's final CI result. The first release is `v1.0.0`.
+Changes since the last version default to a patch. The labels `release:minor` and
+`release:major` on merged PRs can request larger bumps. A retry of the same release
+resumes from its existing Git tag and image digest.

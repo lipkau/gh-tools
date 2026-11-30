@@ -1,0 +1,60 @@
+name: Release container
+
+on:
+  workflow_call:
+    inputs:
+      digest:
+        description: Digest published by the caller's image job
+        type: string
+        required: true
+      paths:
+        description: Newline-delimited Git pathspecs for inputs to the shipped image
+        type: string
+        required: true
+    outputs:
+      version:
+        description: Released Git tag (empty if no release was needed)
+        value: ${{ jobs.release.outputs.version }}
+      digest:
+        description: Released image digest (empty if no release was needed)
+        value: ${{ jobs.release.outputs.digest }}
+
+jobs:
+  release:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: ghcr-publish
+      queue: max
+    permissions:
+      contents: write
+      packages: write
+      pull-requests: read
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      digest: ${{ steps.release.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          path: project
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: release-tools
+          persist-credentials: false
+
+      - name: Release the image
+        id: release
+        working-directory: project
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REGISTRY_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          IMAGE: ghcr.io/${{ github.repository }}
+          DIGEST: ${{ inputs.digest }}
+          RELEASE_PATHS: ${{ inputs.paths }}
+        run: python3 ../release-tools/scripts/release_container.py --image "$IMAGE" --digest "$DIGEST" --paths "$RELEASE_PATHS"

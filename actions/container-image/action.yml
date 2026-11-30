@@ -5,9 +5,9 @@ author: lipkau
 inputs:
   latest:
     description: >-
-      Which build gets `latest`: `release` (the newest release tag on the default branch) or `main`
-      (every default-branch build), for repositories that don't cut releases.
-    default: release
+      Which build gets `latest`: `main` (successful default-branch builds) or `release`
+      (the legacy release-tag behavior).
+    default: main
   image:
     description: Image name, without a tag
     default: ghcr.io/${{ github.repository }}
@@ -50,7 +50,7 @@ inputs:
 outputs:
   digest:
     description: Digest of the pushed image (empty when nothing was pushed)
-    value: ${{ steps.build.outputs.digest }}
+    value: ${{ steps.release.outputs.digest || steps.build.outputs.digest }}
   tags:
     description: Image references that were built, one per line
     value: ${{ steps.meta.outputs.tags }}
@@ -64,10 +64,15 @@ runs:
     - name: Check inputs
       shell: bash
       env:
+        EVENT: ${{ github.event_name }}
         LATEST: ${{ inputs.latest }}
         PUSH: ${{ inputs.push }}
         LOAD: ${{ inputs.load }}
       run: |
+        if [[ $EVENT == pull_request_target ]]; then
+          echo "::error::Use pull_request for preview builds."
+          exit 1
+        fi
         if [[ $LATEST != release && $LATEST != main ]]; then
           echo "::error::latest must be \"release\" or \"main\", not \"$LATEST\""
           exit 1
@@ -88,16 +93,16 @@ runs:
         ref: ${{ github.event.pull_request.head.sha || github.sha }}
         fetch-depth: ${{ inputs.fetch-depth }}
 
-    # `latest` is the newest release from the default branch, so a release tag must point at one of
-    # its commits.
+    # A release tag must point at a commit that passed the default branch's checks.
     - name: Check the release tag is on the default branch
       if: github.ref_type == 'tag'
       shell: bash
       env:
-        GH_TOKEN: ${{ inputs.token }}
+        GH_TOKEN: ${{ github.token }}
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       run: |
-        status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$DEFAULT_BRANCH...$GITHUB_SHA" --jq .status)
+        revision=$(git rev-parse HEAD)
+        status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$DEFAULT_BRANCH...${revision}?per_page=1" --jq .status)
         if [[ $status != identical && $status != behind ]]; then
           echo "::error::$GITHUB_REF_NAME does not point at a commit on $DEFAULT_BRANCH. Tag a commit on $DEFAULT_BRANCH to release."
           exit 1
@@ -107,19 +112,20 @@ runs:
       id: plan
       shell: bash
       env:
-        BRANCH: ${{ github.head_ref || github.ref_name }}
+        REF_NAME: ${{ github.ref_name }}
+        REF_TYPE: ${{ github.ref_type }}
+        DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         EVENT: ${{ github.event_name }}
+        GH_TOKEN: ${{ github.token }}
+        REGISTRY_TOKEN: ${{ inputs.token }}
+        IMAGE: ${{ inputs.image }}
+        LATEST: ${{ inputs.latest }}
         HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         PLATFORMS: ${{ inputs.platforms }}
         PR_PLATFORMS: ${{ inputs.pr-platforms }}
         PUSH: ${{ inputs.push }}
         LOAD: ${{ inputs.load }}
       run: |
-        # Docker tags allow [A-Za-z0-9_.-], up to 128 characters: feat/x becomes feat-x.
-        # ghcr-cleanup derives the same tag to find a closed pull request's images.
-        tag=$(printf '%s' "$BRANCH" | tr -c 'A-Za-z0-9_.-' '-' | sed 's/^[.-]*//' | cut -c1-128)
-        echo "branch-tag=$tag" >> "$GITHUB_OUTPUT"
-
         platforms=$PLATFORMS
         push=true
         [[ $PUSH == false ]] && push=false
@@ -135,16 +141,42 @@ runs:
             exit 1
           fi
         fi
+        branch_tag=
+        preview=false
+        if [[ $REF_TYPE == branch && $EVENT != pull_request && $REF_NAME == "$DEFAULT_BRANCH" ]]; then
+          branch_tag=$(printf '%s' "$REF_NAME" | tr -c 'A-Za-z0-9_.-' '-' | sed 's/^[.-]*//' | cut -c1-128)
+          if [[ $push == true ]]; then
+            aliases=("$branch_tag")
+            [[ $LATEST != main ]] || aliases+=(latest)
+            advance=$(python3 "$GITHUB_ACTION_PATH/../../scripts/image_tags.py" advance "$IMAGE" "$(git rev-parse HEAD)" "$REF_NAME" "${aliases[@]}")
+            [[ $advance == true ]] || branch_tag=
+          fi
+        elif [[ $REF_TYPE != tag ]]; then
+          preview=true
+        fi
+        echo "branch-tag=$branch_tag" >> "$GITHUB_OUTPUT"
+        echo "preview=$preview" >> "$GITHUB_OUTPUT"
         echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
         echo "push=$push" >> "$GITHUB_OUTPUT"
 
+    - name: Reuse an existing release image
+      if: github.ref_type == 'tag' && steps.plan.outputs.push == 'true'
+      id: release
+      shell: bash
+      env:
+        REGISTRY_TOKEN: ${{ inputs.token }}
+        IMAGE: ${{ inputs.image }}
+      run: |
+        digest=$(python3 "$GITHUB_ACTION_PATH/../../scripts/image_tags.py" repair "$IMAGE" "$(git rev-parse HEAD)" "$GITHUB_REF_NAME")
+        echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
     - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-      if: contains(steps.plan.outputs.platforms, ',')
+      if: steps.release.outputs.digest == '' && contains(steps.plan.outputs.platforms, ',')
 
     - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
     - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-      if: steps.plan.outputs.push == 'true'
+      if: steps.release.outputs.digest == '' && steps.plan.outputs.push == 'true'
       with:
         registry: ghcr.io
         username: ${{ github.actor }}
@@ -159,6 +191,7 @@ runs:
         DOCKER_METADATA_ANNOTATIONS_LEVELS: ${{ inputs.load == 'true' && 'manifest' || 'manifest,index' }}
       with:
         images: ${{ inputs.image }}
+        annotations: ${{ steps.plan.outputs.preview == 'true' && 'net.lipkau.container-image.preview=true' || '' }}
         # The first tag that applies decides `latest`. With latest=auto only a semver tag without a
         # pre-release part (v1.2.3, not v1.3.0-rc.1) adds it, so the semver patterns come first.
         flavor: |
@@ -167,13 +200,15 @@ runs:
           type=semver,pattern={{version}}
           type=semver,pattern={{major}}.{{minor}}
           type=semver,pattern={{major}}
-          type=semver,pattern=v{{version}}
-          type=raw,value=latest,enable=${{ inputs.latest == 'main' && github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch' }}
-          type=raw,value=${{ steps.plan.outputs.branch-tag }},enable=${{ github.ref_type != 'tag' }}
+          type=raw,value=${{ github.ref_name }},enable=${{ github.ref_type == 'tag' }}
+          type=raw,value=latest,enable=${{ inputs.latest == 'main' && steps.plan.outputs.branch-tag != '' }}
+          type=raw,value=${{ steps.plan.outputs.branch-tag }},enable=${{ steps.plan.outputs.branch-tag != '' }}
+          type=ref,event=pr
           type=sha,format=short
 
     - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
       id: build
+      if: steps.release.outputs.digest == ''
       with:
         context: ${{ inputs.context }}
         file: ${{ inputs.file }}
@@ -203,12 +238,14 @@ runs:
       shell: bash
       env:
         TAGS: ${{ steps.meta.outputs.tags }}
-        DIGEST: ${{ steps.build.outputs.digest }}
+        DIGEST: ${{ steps.release.outputs.digest || steps.build.outputs.digest }}
+        REUSED: ${{ steps.release.outputs.digest != '' }}
         PUSH: ${{ steps.plan.outputs.push }}
         LOAD: ${{ inputs.load }}
       run: |
         {
-          if [[ $PUSH == true ]]; then echo "### Pushed image"
+          if [[ $REUSED == true ]]; then echo "### Reused release image"
+          elif [[ $PUSH == true ]]; then echo "### Pushed image"
           elif [[ $LOAD == true ]]; then echo "### Loaded image (not pushed)"
           else echo "### Built image (not pushed)"; fi
           echo

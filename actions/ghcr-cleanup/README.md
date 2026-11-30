@@ -5,13 +5,15 @@ multi-platform images or images a deployment may still pull.
 
 ## What it deletes
 
-Each tagged image is judged by its tags. One tag that keeps the image is enough to keep it.
+Release tags, default-branch aliases and tags matching `keep-tags` always protect the image.
+For previews, the age rule takes precedence over other tags such as the companion SHA.
 
 | Tag                                                                             | Kept when                                        |
 | ------------------------------------------------------------------------------- | ------------------------------------------------ |
 | `latest`, the default branch (`main`), releases (`1.2.3`, `1.2`, `1`, `v1.0.1`) | always                                           |
 | matching `keep-tags`                                                            | always                                           |
-| a PR's branch (`fix/x` → `fix-x`) or `pr-<N>`                                   | the PR is open                                   |
+| `pr-<number>` or a manifest annotated as a preview                              | younger than seven days                          |
+| a legacy PR branch tag (`fix/x` → `fix-x`)                                      | the PR is open                                   |
 | `sha-<commit>` of the head of an open PR                                        | always                                           |
 | `sha-<commit>` of a default-branch commit                                       | newest `keep-count`, or younger than `keep-days` |
 | `sha-<commit>` of any other commit                                              | never: a superseded or closed PR build           |
@@ -20,11 +22,16 @@ Each tagged image is judged by its tags. One tag that keeps the image is enough 
 A closed PR's branch tag outweighs a `sha-` tag on the default branch, because a merge commit puts
 the PR's head on the default branch while the default-branch image is the merge commit's.
 
-Untagged versions are the platform images and attestations inside a multi-platform image, or
-images whose tag moved on (orphans):
+A preview becomes eligible for deletion seven days after its manifest was published. The next
+successful cleanup deletes it, even if the PR is still open. A preview keeps its expiration
+date when `pr-<number>` moves, including when a rerun leaves the previous manifest untagged.
+A matching release, main, latest, or keep tag still protects the digest.
+
+Untagged versions also include the platform images and attestations inside a multi-platform
+image, or other images whose tag moved on (orphans):
 
 - The parts of a deleted image are deleted with it, unless a kept image shares them.
-- If the manifest of any kept image can't be read, nothing untagged is deleted.
+- If any manifest can't be read after retries, cleanup stops before deleting images.
 - Orphans are only reported, because a deployment may pin one by digest
   (`image: app:dev@sha256:…`). Set `orphans: delete` to delete those older than
   `orphan-min-age-days`, once no deployment pins one.
@@ -38,10 +45,8 @@ deleted platform images.
 name: Image cleanup
 
 on:
-  pull_request:
-    types: [closed]
   schedule:
-    - cron: "17 3 * * 1"
+    - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
       dry-run:
@@ -51,21 +56,15 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: image-cleanup
-
 jobs:
   cleanup:
-    runs-on: ubuntu-latest
+    uses: lipkau/gh-tools/.github/workflows/cleanup-images.yml@<commit sha> # ghcr-cleanup/v2.0.0
     permissions:
       contents: read
       packages: write
       pull-requests: read
-    steps:
-      # Pin the commit of a release tag such as ghcr-cleanup/v1.0.0.
-      - uses: lipkau/gh-tools/actions/ghcr-cleanup@<commit sha> # ghcr-cleanup/v1.0.0
-        with:
-          dry-run: ${{ inputs.dry-run || false }}
+    with:
+      dry-run: ${{ inputs.dry-run || false }}
 ```
 
 The run's summary lists every tagged image with its verdict and the reason.

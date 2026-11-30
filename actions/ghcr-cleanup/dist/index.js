@@ -28605,6 +28605,8 @@ module.exports = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("util");
 /************************************************************************/
 var __webpack_exports__ = {};
 
+;// CONCATENATED MODULE: external "node:timers/promises"
+const promises_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:timers/promises");
 ;// CONCATENATED MODULE: external "os"
 const external_os_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("os");
 ;// CONCATENATED MODULE: ../../node_modules/@actions/core/lib/utils.js
@@ -31555,7 +31557,8 @@ function getIDToken(aud) {
 // the facts (versions, pull requests, commits, manifests) and performs the
 // deletions, so this file has no I/O and can be tested with plain data.
 const SHA_TAG = /^sha-([0-9a-f]{7,40})$/;
-const PR_TAG = /^pr-(\d+)$/;
+const PR_TAG = /^pr-\d+$/;
+const PR_MAX_AGE_DAYS = 7;
 // 1, 1.2, 1.2.3, v1.2.3, 1.3.0-rc.1, 1.2.3+build.5
 const VERSION_TAG = /^v?\d+(\.\d+){0,2}([-+][0-9A-Za-z.-]+)?$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -31570,16 +31573,19 @@ function branchTag(branch) {
         .replace(/^[.-]+/, '')
         .slice(0, 128);
 }
-function judgeTag(tag, settings, facts) {
+function protectedTag(tag, settings) {
     if (tag === 'latest' || tag === branchTag(settings.defaultBranch)) {
-        return { keep: true, reason: `tagged ${tag}` };
+        return `tagged ${tag}`;
     }
     if (VERSION_TAG.test(tag)) {
-        return { keep: true, reason: `release ${tag}` };
+        return `release ${tag}`;
     }
     if (settings.keepTags?.test(tag)) {
-        return { keep: true, reason: `${tag} matches keep-tags` };
+        return `${tag} matches keep-tags`;
     }
+    return undefined;
+}
+function judgeTag(tag, settings, facts) {
     const sha = SHA_TAG.exec(tag)?.[1];
     if (sha !== undefined) {
         const head = facts.pulls.find(p => p.open && p.headSha.startsWith(sha));
@@ -31598,10 +31604,7 @@ function judgeTag(tag, settings, facts) {
             reason: `${tag}: not on ${settings.defaultBranch} and not an open PR's head`
         };
     }
-    const prNumber = PR_TAG.exec(tag)?.[1];
-    const pulls = prNumber === undefined
-        ? facts.pulls.filter(p => branchTag(p.headRef) === tag)
-        : facts.pulls.filter(p => p.number === Number(prNumber));
+    const pulls = facts.pulls.filter(p => branchTag(p.headRef) === tag);
     if (pulls.length === 0) {
         // Not a PR's branch: a tag someone pushed on purpose, such as `dev`.
         return { keep: true, reason: `${tag} is not a PR branch` };
@@ -31633,106 +31636,102 @@ function parts(roots, facts) {
     }
     return found;
 }
-function plan(versions, settings, facts) {
-    const verdicts = [];
-    const defaultBranchBuilds = [];
-    for (const version of versions.filter(v => v.tags.length > 0)) {
-        const tagVerdicts = version.tags.map(t => judgeTag(t, settings, facts));
-        const keep = tagVerdicts.find(t => 'keep' in t && t.keep);
-        if (keep && 'reason' in keep) {
-            verdicts.push({
-                version,
-                kind: 'tagged',
-                remove: false,
-                reason: keep.reason
-            });
-            continue;
-        }
-        // A closed PR's tag outweighs a sha tag on the default branch: merging
-        // with a merge commit puts the PR's head commit on the default branch,
-        // but the default-branch build is the merge commit's image.
-        const stale = tagVerdicts.flatMap(t => ('keep' in t ? [t.reason] : []));
-        if (stale.length > 0) {
-            const reason = stale.join('; ');
-            verdicts.push({ version, kind: 'tagged', remove: true, reason });
-        }
-        else {
-            defaultBranchBuilds.push(version);
-        }
+function classifyVersion(version, settings, facts) {
+    // A published release or moving deployment alias can share a preview digest.
+    const protection = version.tags
+        .map(tag => protectedTag(tag, settings))
+        .find(Boolean);
+    if (protection) {
+        return { version, kind: 'tagged', remove: false, reason: protection };
     }
-    defaultBranchBuilds.sort(newestFirst).forEach((version, index) => {
-        const branch = settings.defaultBranch;
-        if (index < settings.keepCount) {
-            const reason = `one of the newest ${settings.keepCount} ${branch} builds`;
-            verdicts.push({ version, kind: 'tagged', remove: false, reason });
-        }
-        else if (ageDays(version, settings.now) < settings.keepDays) {
-            const reason = `${branch} build younger than ${settings.keepDays} days`;
-            verdicts.push({ version, kind: 'tagged', remove: false, reason });
-        }
-        else {
-            const reason = `${branch} build older than ${settings.keepDays} days`;
-            verdicts.push({ version, kind: 'tagged', remove: true, reason });
-        }
-    });
-    const kept = verdicts.filter(v => !v.remove).map(v => v.version.digest);
-    const removed = verdicts.filter(v => v.remove).map(v => v.version.digest);
-    const keptParts = parts(kept, facts);
-    const removedParts = parts(removed, facts);
-    const untagged = versions.filter(v => v.tags.length === 0);
-    // Without every kept image's manifest, an untagged version could be one of
-    // its platform images: delete nothing untagged.
-    const unreadable = kept.find(digest => !facts.children.has(digest));
-    if (unreadable !== undefined) {
-        const reason = `manifest of kept image ${unreadable} unreadable`;
-        for (const version of untagged) {
-            verdicts.push({ version, kind: 'part', remove: false, reason });
-        }
-        return verdicts;
+    if (facts.previewDigests.has(version.digest) ||
+        version.tags.some(tag => PR_TAG.test(tag))) {
+        const remove = ageDays(version, settings.now) >= PR_MAX_AGE_DAYS;
+        const reason = remove
+            ? 'preview expired after 7 days'
+            : 'preview younger than 7 days';
+        return { version, kind: 'preview', remove, reason };
     }
-    const orphans = [];
-    for (const version of untagged) {
-        if (keptParts.has(version.digest)) {
-            const reason = 'part of a kept image';
-            verdicts.push({ version, kind: 'part', remove: false, reason });
-        }
-        else if (removedParts.has(version.digest)) {
-            const reason = 'part of a deleted image';
-            verdicts.push({ version, kind: 'part', remove: true, reason });
-        }
-        else {
-            orphans.push(version);
-        }
-    }
-    // An orphan is an untagged image whose tag moved on, such as an old `dev`.
-    // A deployment may still pin it by digest, so orphans are only reported
-    // unless deleteOrphans is set.
-    const orphanParts = parts(orphans.map(o => o.digest), facts);
-    const removedOrphans = new Set();
-    const keptOrphans = new Set();
-    for (const version of orphans.filter(o => !orphanParts.has(o.digest))) {
+    if (version.tags.length === 0) {
         const old = ageDays(version, settings.now) >= settings.orphanMinAgeDays;
         const remove = settings.deleteOrphans && old;
-        (remove ? removedOrphans : keptOrphans).add(version.digest);
         const reason = remove
             ? `untagged image older than ${settings.orphanMinAgeDays} days`
             : 'untagged image (reported, not deleted)';
-        verdicts.push({ version, kind: 'orphan', remove, reason });
+        return { version, kind: 'orphan', remove, reason };
     }
-    const removedOrphanParts = parts(removedOrphans, facts);
-    const keptOrphanParts = parts(keptOrphans, facts);
-    for (const version of orphans.filter(o => orphanParts.has(o.digest))) {
-        const remove = removedOrphanParts.has(version.digest) &&
-            !keptOrphanParts.has(version.digest);
+    const tags = version.tags.map(tag => judgeTag(tag, settings, facts));
+    const kept = tags.find(tag => 'keep' in tag && tag.keep);
+    if (kept && 'reason' in kept) {
+        return { version, kind: 'tagged', remove: false, reason: kept.reason };
+    }
+    // An old preview's branch tag outweighs its SHA if the PR head merged to main.
+    const stale = tags.flatMap(tag => ('reason' in tag ? [tag.reason] : []));
+    if (stale.length > 0) {
+        return { version, kind: 'tagged', remove: true, reason: stale.join('; ') };
+    }
+    return undefined;
+}
+function retainDefaultBranchBuilds(versions, settings) {
+    return versions.sort(newestFirst).map((version, index) => {
+        const branch = settings.defaultBranch;
+        if (index < settings.keepCount) {
+            return {
+                version,
+                kind: 'tagged',
+                remove: false,
+                reason: `one of the newest ${settings.keepCount} ${branch} builds`
+            };
+        }
+        const remove = ageDays(version, settings.now) >= settings.keepDays;
+        const reason = `${branch} build ${remove ? 'at least' : 'younger than'} ${settings.keepDays} days old`;
+        return { version, kind: 'tagged', remove, reason };
+    });
+}
+function planParts(versions, roots, facts) {
+    const kept = parts(roots.filter(v => !v.remove).map(v => v.version.digest), facts);
+    const removed = parts(roots.filter(v => v.remove).map(v => v.version.digest), facts);
+    return roots
+        .map(v => v.remove && kept.has(v.version.digest)
+        ? { ...v, remove: false, reason: 'part of a kept image' }
+        : v)
+        .concat(versions.map(version => {
+        const remove = removed.has(version.digest) && !kept.has(version.digest);
         const reason = remove
-            ? 'part of a deleted untagged image'
-            : 'part of an untagged image';
-        verdicts.push({ version, kind: 'part', remove, reason });
+            ? 'part of a deleted image'
+            : 'part of a kept image';
+        return { version, kind: 'part', remove, reason };
+    }));
+}
+function plan(versions, settings, facts) {
+    const unreadable = versions.find(version => !facts.children.has(version.digest));
+    if (unreadable) {
+        throw new Error(`Cannot plan cleanup: manifest ${unreadable.digest} is unreadable`);
     }
-    return verdicts;
+    const allParts = parts(versions.map(v => v.digest), facts);
+    const untaggedParts = [];
+    const defaultBranchBuilds = [];
+    const roots = [];
+    for (const version of versions) {
+        if (version.tags.length === 0 && allParts.has(version.digest)) {
+            untaggedParts.push(version);
+        }
+        else {
+            const verdict = classifyVersion(version, settings, facts);
+            if (verdict) {
+                roots.push(verdict);
+            }
+            else {
+                defaultBranchBuilds.push(version);
+            }
+        }
+    }
+    roots.push(...retainDefaultBranchBuilds(defaultBranchBuilds, settings));
+    return planParts(untaggedParts, roots, facts);
 }
 
 ;// CONCATENATED MODULE: ./lib/index.js
+
 
 
 const MANIFEST_TYPES = [
@@ -31853,31 +31852,43 @@ async function registryToken(target, token) {
     }
     return body.token;
 }
-async function readChildren(target, bearer, versions) {
+async function readManifest(url, token) {
+    const headers = { Authorization: `Bearer ${token}`, Accept: MANIFEST_TYPES };
+    for (let attempt = 1;; attempt++) {
+        try {
+            const response = await fetch(url, {
+                headers,
+                signal: AbortSignal.timeout(15000)
+            });
+            if (!response.ok) {
+                throw new HttpError(response.status, `Could not read ${url}: HTTP ${response.status}`);
+            }
+            return (await response.json());
+        }
+        catch (error) {
+            if (attempt === 3) {
+                throw error;
+            }
+            await (0,promises_namespaceObject.setTimeout)(attempt * 1000);
+        }
+    }
+}
+async function readManifests(target, bearer, versions) {
     const image = `${target.owner}/${target.packageName}`.toLowerCase();
     const children = new Map();
+    const previewDigests = new Set();
     const queue = [...versions];
     const worker = async () => {
         for (let v = queue.pop(); v !== undefined; v = queue.pop()) {
-            const url = `https://ghcr.io/v2/${image}/manifests/${v.digest}`;
-            try {
-                const response = await fetch(url, {
-                    headers: { Authorization: `Bearer ${bearer}`, Accept: MANIFEST_TYPES }
-                });
-                if (!response.ok) {
-                    warning(`Manifest ${v.digest}: HTTP ${response.status}`);
-                    continue;
-                }
-                const manifest = (await response.json());
-                children.set(v.digest, (manifest.manifests ?? []).map(m => m.digest));
+            const manifest = await readManifest(`https://ghcr.io/v2/${image}/manifests/${v.digest}`, bearer);
+            if (manifest.annotations?.['net.lipkau.container-image.preview'] === 'true') {
+                previewDigests.add(v.digest);
             }
-            catch (error) {
-                warning(`Manifest ${v.digest}: ${String(error)}`);
-            }
+            children.set(v.digest, (manifest.manifests ?? []).map(m => m.digest));
         }
     };
     await Promise.all(Array.from({ length: 8 }, worker));
-    return children;
+    return { children, previewDigests };
 }
 async function remove(api, target, version) {
     try {
@@ -31900,8 +31911,8 @@ function describe(version) {
 }
 async function summarize(verdicts, target, dryRun) {
     const count = (kind, removed) => String(verdicts.filter(v => v.kind === kind && v.remove === removed).length);
-    const tagged = verdicts
-        .filter(v => v.kind === 'tagged')
+    const imageDecisions = verdicts
+        .filter(v => v.kind === 'tagged' || v.kind === 'preview')
         .sort((a, b) => b.version.created.localeCompare(a.version.created));
     const orphanDates = verdicts
         .filter(v => v.kind === 'orphan')
@@ -31917,6 +31928,7 @@ async function summarize(verdicts, target, dryRun) {
             { data: verb, header: true }
         ],
         ['Tagged images', count('tagged', false), count('tagged', true)],
+        ['Previews', count('preview', false), count('preview', true)],
         ['Untagged images', count('orphan', false), count('orphan', true)],
         [
             'Platform images and attestations',
@@ -31924,7 +31936,7 @@ async function summarize(verdicts, target, dryRun) {
             count('part', true)
         ]
     ])
-        .addHeading('Tagged images', 3)
+        .addHeading('Tagged images and previews', 3)
         .addTable([
         [
             { data: 'Tags', header: true },
@@ -31932,8 +31944,8 @@ async function summarize(verdicts, target, dryRun) {
             { data: 'Action', header: true },
             { data: 'Why', header: true }
         ],
-        ...tagged.map(v => [
-            v.version.tags.join(', '),
+        ...imageDecisions.map(v => [
+            v.version.tags.join(', ') || v.version.digest.slice(0, 19),
             v.version.created.slice(0, 10),
             v.remove ? verb : 'Keep',
             v.reason
@@ -31984,7 +31996,7 @@ async function run() {
     const facts = {
         pulls: await listPulls(api, target),
         onDefaultBranch: await onDefaultBranch(api, target, defaultBranch, versions),
-        children: await readChildren(target, await registryToken(target, token), versions)
+        ...(await readManifests(target, await registryToken(target, token), versions))
     };
     const verdicts = plan(versions, settings, facts);
     for (const v of verdicts.filter(v => v.kind !== 'part')) {
@@ -31993,7 +32005,7 @@ async function run() {
     }
     await summarize(verdicts, target, dryRun);
     // Index before its platform images, so no image is ever left half deleted.
-    const order = ['tagged', 'orphan', 'part'];
+    const order = ['tagged', 'preview', 'orphan', 'part'];
     const doomed = verdicts
         .filter(v => v.remove)
         .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind));

@@ -22,3 +22,5 @@ tsconfig.tsbuildinfo
 
 # tsc output that ncc bundles into dist/
 lib/
+
+__pycache__/

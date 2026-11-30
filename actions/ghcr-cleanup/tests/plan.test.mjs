@@ -34,6 +34,7 @@ function facts(overrides = {}) {
     pulls: [],
     onDefaultBranch: new Map(),
     children: new Map(),
+    previewDigests: new Set(),
     ...overrides
   }
 }
@@ -83,28 +84,42 @@ describe('tagged images', () => {
     assert.deepEqual(removed(verdicts), [])
   })
 
-  it('deletes images of closed PRs and keeps those of open ones', () => {
+  it('uses PR state for legacy branch tags', () => {
     const closed = version(['fix-old'], 1)
     const open = version(['feat-new'], 1)
-    const legacyClosed = version(['pr-7'], 1)
-    const legacyOpen = version(['pr-8'], 1)
-    const versions = [closed, open, legacyClosed, legacyOpen]
+    const versions = [closed, open]
     const pulls = [
       {number: 5, open: false, headRef: 'fix/old', headSha: 'a'.repeat(40)},
-      {number: 6, open: true, headRef: 'feat/new', headSha: 'b'.repeat(40)},
-      {number: 7, open: false, headRef: 'x', headSha: 'c'.repeat(40)},
-      {number: 8, open: true, headRef: 'y', headSha: 'd'.repeat(40)}
+      {number: 6, open: true, headRef: 'feat/new', headSha: 'b'.repeat(40)}
     ]
     const verdicts = plan(
       versions,
       settings(),
       facts({pulls, children: withManifests(versions)})
     )
-    assert.deepEqual(removed(verdicts), [closed.id, legacyClosed.id])
+    assert.deepEqual(removed(verdicts), [closed.id])
+  })
+
+  it('expires numbered PR images at seven days, independent of PR state', () => {
+    const youngClosed = version(['pr-7', 'sha-aaaaaaa'], 6.99)
+    const expiredOpen = version(['pr-8', 'sha-bbbbbbb'], 7)
+    const unknown = version(['pr-99'], 8)
+    const released = version(['pr-10', 'v1.2.3', 'sha-ccccccc'], 8)
+    const versions = [youngClosed, expiredOpen, unknown, released]
+    const pulls = [
+      {number: 7, open: false, headRef: 'fix/old', headSha: 'a'.repeat(40)},
+      {number: 8, open: true, headRef: 'feat/new', headSha: 'b'.repeat(40)}
+    ]
+    const verdicts = plan(
+      versions,
+      settings(),
+      facts({pulls, children: withManifests(versions)})
+    )
+    assert.deepEqual(removed(verdicts), [expiredOpen.id, unknown.id])
   })
 
   it('keeps a tag that is no PR branch, such as dev', () => {
-    const versions = [version(['dev'], 400), version(['pr-99'], 400)]
+    const versions = [version(['dev'], 400)]
     const verdicts = plan(
       versions,
       settings(),
@@ -203,21 +218,42 @@ describe('untagged versions', () => {
     assert.deepEqual(removed(verdicts).sort(), [ownPart.id, doomed.id].sort())
   })
 
-  it('deletes nothing untagged when a kept manifest is unreadable', () => {
-    const part = version([], 10)
-    const doomed = version(['fix-old'], 10)
-    const kept = version(['latest'], 10)
-    const children = new Map([
-      [doomed.digest, [part.digest]],
-      [part.digest, []]
-    ])
-    const pulls = [{number: 5, open: false, headRef: 'fix/old', headSha: 'a'}]
-    const verdicts = plan(
-      [part, doomed, kept],
-      settings(),
-      facts({pulls, children})
+  it('stops cleanup when a manifest is unreadable', () => {
+    const preview = version(['pr-9'], 10)
+    const latest = version(['latest'], 10)
+    const children = withManifests([preview])
+    assert.throws(
+      () => plan([preview, latest], settings(), facts({children})),
+      /manifest .* is unreadable/
     )
-    assert.deepEqual(removed(verdicts), [doomed.id])
+  })
+
+  it('expires superseded previews without deleting parts shared with a retained image', () => {
+    const young = version(['sha-aaaaaaa'], 6.99)
+    const expired = version([], 7)
+    const shared = version([], 7)
+    const ownPart = version([], 7)
+    const untagged = version([], 30)
+    const versions = [young, expired, shared, ownPart, untagged]
+    const children = withManifests(
+      versions,
+      new Map([
+        [young.digest, [shared.digest]],
+        [expired.digest, [shared.digest, ownPart.digest]]
+      ])
+    )
+    const previewDigests = new Set([
+      young.digest,
+      expired.digest,
+      shared.digest
+    ])
+    const onDefaultBranch = new Map([['aaaaaaa', true]])
+    const verdicts = plan(
+      versions,
+      settings(),
+      facts({children, previewDigests, onDefaultBranch})
+    )
+    assert.deepEqual(removed(verdicts), [expired.id, ownPart.id])
   })
 
   it('only reports untagged images by default', () => {

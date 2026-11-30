@@ -1,3 +1,4 @@
+import {setTimeout} from 'node:timers/promises'
 import * as core from '@actions/core'
 import {
   type Facts,
@@ -176,39 +177,66 @@ async function registryToken(target: Target, token: string): Promise<string> {
   return body.token
 }
 
-async function readChildren(
+interface ImageManifest {
+  manifests?: {digest: string}[]
+  annotations?: Record<string, string>
+}
+
+async function readManifest(
+  url: string,
+  token: string
+): Promise<ImageManifest> {
+  const headers = {Authorization: `Bearer ${token}`, Accept: MANIFEST_TYPES}
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const response = await fetch(url, {
+        headers,
+        signal: AbortSignal.timeout(15000)
+      })
+      if (!response.ok) {
+        throw new HttpError(
+          response.status,
+          `Could not read ${url}: HTTP ${response.status}`
+        )
+      }
+      return (await response.json()) as ImageManifest
+    } catch (error) {
+      if (attempt === 3) {
+        throw error
+      }
+      await setTimeout(attempt * 1000)
+    }
+  }
+}
+
+async function readManifests(
   target: Target,
   bearer: string,
   versions: PackageVersion[]
-): Promise<Map<string, string[]>> {
+): Promise<Pick<Facts, 'children' | 'previewDigests'>> {
   const image = `${target.owner}/${target.packageName}`.toLowerCase()
   const children = new Map<string, string[]>()
+  const previewDigests = new Set<string>()
   const queue = [...versions]
   const worker = async (): Promise<void> => {
     for (let v = queue.pop(); v !== undefined; v = queue.pop()) {
-      const url = `https://ghcr.io/v2/${image}/manifests/${v.digest}`
-      try {
-        const response = await fetch(url, {
-          headers: {Authorization: `Bearer ${bearer}`, Accept: MANIFEST_TYPES}
-        })
-        if (!response.ok) {
-          core.warning(`Manifest ${v.digest}: HTTP ${response.status}`)
-          continue
-        }
-        const manifest = (await response.json()) as {
-          manifests?: {digest: string}[]
-        }
-        children.set(
-          v.digest,
-          (manifest.manifests ?? []).map(m => m.digest)
-        )
-      } catch (error) {
-        core.warning(`Manifest ${v.digest}: ${String(error)}`)
+      const manifest = await readManifest(
+        `https://ghcr.io/v2/${image}/manifests/${v.digest}`,
+        bearer
+      )
+      if (
+        manifest.annotations?.['net.lipkau.container-image.preview'] === 'true'
+      ) {
+        previewDigests.add(v.digest)
       }
+      children.set(
+        v.digest,
+        (manifest.manifests ?? []).map(m => m.digest)
+      )
     }
   }
   await Promise.all(Array.from({length: 8}, worker))
-  return children
+  return {children, previewDigests}
 }
 
 async function remove(
@@ -248,8 +276,8 @@ async function summarize(
 ): Promise<void> {
   const count = (kind: Kind, removed: boolean): string =>
     String(verdicts.filter(v => v.kind === kind && v.remove === removed).length)
-  const tagged = verdicts
-    .filter(v => v.kind === 'tagged')
+  const imageDecisions = verdicts
+    .filter(v => v.kind === 'tagged' || v.kind === 'preview')
     .sort((a, b) => b.version.created.localeCompare(a.version.created))
   const orphanDates = verdicts
     .filter(v => v.kind === 'orphan')
@@ -268,6 +296,7 @@ async function summarize(
         {data: verb, header: true}
       ],
       ['Tagged images', count('tagged', false), count('tagged', true)],
+      ['Previews', count('preview', false), count('preview', true)],
       ['Untagged images', count('orphan', false), count('orphan', true)],
       [
         'Platform images and attestations',
@@ -275,7 +304,7 @@ async function summarize(
         count('part', true)
       ]
     ])
-    .addHeading('Tagged images', 3)
+    .addHeading('Tagged images and previews', 3)
     .addTable([
       [
         {data: 'Tags', header: true},
@@ -283,8 +312,8 @@ async function summarize(
         {data: 'Action', header: true},
         {data: 'Why', header: true}
       ],
-      ...tagged.map(v => [
-        v.version.tags.join(', '),
+      ...imageDecisions.map(v => [
+        v.version.tags.join(', ') || v.version.digest.slice(0, 19),
         v.version.created.slice(0, 10),
         v.remove ? verb : 'Keep',
         v.reason
@@ -348,11 +377,11 @@ async function run(): Promise<void> {
       defaultBranch,
       versions
     ),
-    children: await readChildren(
+    ...(await readManifests(
       target,
       await registryToken(target, token),
       versions
-    )
+    ))
   }
 
   const verdicts = plan(versions, settings, facts)
@@ -363,7 +392,7 @@ async function run(): Promise<void> {
   await summarize(verdicts, target, dryRun)
 
   // Index before its platform images, so no image is ever left half deleted.
-  const order: Kind[] = ['tagged', 'orphan', 'part']
+  const order: Kind[] = ['tagged', 'preview', 'orphan', 'part']
   const doomed = verdicts
     .filter(v => v.remove)
     .sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind))

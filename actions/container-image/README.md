@@ -5,17 +5,23 @@ repository. It checks out the repository itself unless `checkout: false`.
 
 ## Tags
 
-| Build                | Tags                                             | `latest` too           |
-| -------------------- | ------------------------------------------------ | ---------------------- |
-| Pull request         | the branch (`feat/x` → `feat-x`), `sha-<commit>` | never                  |
-| Default branch       | the branch (`main`), `sha-<commit>`              | with `latest: main`    |
-| Release tag `v1.2.3` | `1.2.3`, `1.2`, `1`, `v1.2.3`, `sha-<commit>`    | with `latest: release` |
+| Build                | Tags                                          |
+| -------------------- | --------------------------------------------- |
+| Pull request #42     | `pr-42`, `sha-<commit>`                       |
+| Default branch       | `main`, `latest`, `sha-<commit>`              |
+| Release tag `v1.2.3` | `v1.2.3`, `1.2.3`, `1.2`, `1`, `sha-<commit>` |
 
-- `latest: release` (the default) gives `latest` to the newest release without a pre-release part,
-  so `v1.3.0-rc.1` doesn't get it. A release tag must point at a commit on the default branch.
-- `latest: main` is for repositories that don't cut releases.
-- A pull request's `sha-` tag names its head commit, not GitHub's merge commit.
-- [ghcr-cleanup](../ghcr-cleanup/) deletes these tags again once a pull request closes.
+Exact version tags are immutable by convention. With serialized publishers, CI reuses a release
+image for the same commit and fails if a tag already points at an incompatible image. The numeric
+series aliases exist for compatibility and can lag after a partial publish.
+
+The moving branch aliases advance after successful builds. A run for an older commit can advance the
+aliases only if its commit contains the revisions they already reference. Callers must serialize
+default-branch and release publication with cleanup. `latest: release` supports callers that
+still follow the legacy release-only policy.
+
+The PR SHA tag names the PR head commit. A manual build of a feature branch gets a SHA tag.
+[GHCR cleanup](../ghcr-cleanup/) removes both kinds of preview after seven days.
 
 A fork's pull request gets a read-only token, so its image is built but not pushed.
 
@@ -34,14 +40,17 @@ jobs:
   image:
     needs: [checks]
     runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.event_name == 'pull_request' && github.run_id || 'ghcr-publish' }}
+      queue: max
     permissions:
       contents: read
       packages: write
     steps:
-      # Pin the commit of a release tag such as container-image/v1.0.0.
-      - uses: lipkau/gh-tools/actions/container-image@<commit sha> # container-image/v1.0.0
+      # Pin the commit of a release tag such as container-image/v2.0.0.
+      - uses: lipkau/gh-tools/actions/container-image@<commit sha> # container-image/v2.0.0
         with:
-          latest: release
+          latest: main
 ```
 
 ## Test before pushing
@@ -56,14 +65,14 @@ steps:
     with:
       ref: ${{ github.event.pull_request.head.sha || github.sha }}
       persist-credentials: false
-  - uses: lipkau/gh-tools/actions/container-image@<commit sha> # container-image/v1.1.0
+  - uses: lipkau/gh-tools/actions/container-image@<commit sha> # container-image/v2.0.0
     id: test-image
     with:
       checkout: "false"
       load: "true"
       platforms: linux/amd64
   - run: tests/smoke.sh "${{ steps.test-image.outputs.ref }}"
-  - uses: lipkau/gh-tools/actions/container-image@<commit sha> # container-image/v1.1.0
+  - uses: lipkau/gh-tools/actions/container-image@<commit sha> # container-image/v2.0.0
     with:
       checkout: "false"
       platforms: linux/amd64
@@ -76,7 +85,7 @@ The pushed image has both.
 
 | Input          | Default                   | Meaning                                                      |
 | -------------- | ------------------------- | ------------------------------------------------------------ |
-| `latest`       | `release`                 | `release` or `main`: which build gets `latest`               |
+| `latest`       | `main`                    | `main` or `release`, which builds can advance `latest`       |
 | `image`        | `ghcr.io/<owner>/<repo>`  | Image name without a tag                                     |
 | `platforms`    | `linux/amd64,linux/arm64` | Platforms for default-branch and release builds              |
 | `pr-platforms` | `platforms`               | Platforms for pull requests, such as `linux/amd64` for speed |
