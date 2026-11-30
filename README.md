@@ -34,7 +34,15 @@ except for lipkau's own actions and images and for GHCR images, which have no re
 one pull request per update and merges minor, patch and digest updates once CI passes. Majors and
 0.x minor releases get pull requests that wait for a review. Lock file maintenance runs on Mondays
 and merges once CI passes; npm regenerates the lock file only from releases that are at least 3 days
-old. Extend it from a repository's `renovate.json`:
+old.
+
+Renovate reads release notes from the GitHub repository in an image's source label. Some images have
+no such label, name a packaging repository, use Git tags that Renovate can't match, or have no GitHub
+releases. The preset sets where to find those images' release notes. Add a rule here when that is
+true of the image in every repository. Keep it in a repository's `renovate.json` when it depends on
+how that repository uses the image.
+
+Extend the preset from a repository's `renovate.json`:
 
 ```json
 { "extends": ["github>lipkau/gh-tools//renovate/default"] }
