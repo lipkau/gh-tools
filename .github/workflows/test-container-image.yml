@@ -2,16 +2,13 @@ name: Test container-image
 
 on:
   pull_request:
-    paths:
+    paths: &test_paths
       - actions/container-image/**
       - scripts/**
       - .github/workflows/test-container-image.yml
   push:
     branches: [main]
-    paths:
-      - actions/container-image/**
-      - scripts/**
-      - .github/workflows/test-container-image.yml
+    paths: *test_paths
 
 permissions:
   contents: read
