@@ -24,10 +24,10 @@
       "minimumReleaseAge": "0 days"
     },
     {
-      "description": "GHCR returns no release dates, and Renovate holds an update it can't date forever, so propose GHCR updates without the waiting period",
+      "description": "GHCR returns no release dates, and Renovate holds an update it can't date forever, so propose GHCR updates without the waiting period. minimumReleaseAgeBehaviour=timestamp-optional would do the same, but Renovate then reports a repository problem for the wait it can't check",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["ghcr.io/**"],
-      "minimumReleaseAgeBehaviour": "timestamp-optional"
+      "minimumReleaseAge": "0 days"
     },
     {
       "description": "Merge minor, patch and digest updates once CI passes",
