@@ -38,6 +38,7 @@ jobs:
           persist-credentials: false
 
       - name: Check release labels
+        id: labels
         if: *check_release
         working-directory: project
         env:
@@ -46,3 +47,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           RELEASE_PATHS: ${{ inputs.paths }}
         run: python3 ../release-tools/scripts/release_policy.py
+
+      - name: Reject malformed pull request
+        if: steps.labels.outputs.invalid == 'true'
+        run: exit 1

@@ -15,6 +15,10 @@ BREAKING_TITLE = re.compile(r"^[A-Za-z][\w-]*(?:\([^)]+\))?!:")
 PR_FIELDS = "{number, title, labels: [.labels[].name], author: .user.login}"
 
 
+class ClassificationError(ValueError):
+    """The PR needs a release classification correction."""
+
+
 def git(*args):
     return subprocess.check_output(["git", *args], text=True).strip()
 
@@ -46,13 +50,13 @@ def classify(pr, *, shipped=True):
     if not shipped:
         if set(labels) <= {"release:patch", "release:review"}:
             return None
-        raise ValueError(
+        raise ClassificationError(
             f"PR #{number} changes no shipped inputs but requests: {', '.join(labels)}."
         )
     valid = [f"release:{level}" for level in LEVELS]
     if len(labels) != 1 or labels[0] not in valid:
         current = ", ".join(labels) or "none"
-        raise ValueError(
+        raise ClassificationError(
             f"PR #{number} needs exactly one release:patch, release:minor, or "
             f"release:major label. Found: {current}."
         )
@@ -60,7 +64,7 @@ def classify(pr, *, shipped=True):
     label = labels[0]
     level = label.removeprefix("release:")
     if BREAKING_TITLE.match(pr["title"]) and level != "major":
-        raise ValueError(
+        raise ClassificationError(
             f"PR #{number} has a breaking-change title and needs release:major."
         )
     if pr["author"] == RENOVATE:
@@ -81,7 +85,7 @@ def verify_renovate_label(number, label):
         paginate=True,
     ).splitlines()
     if not actors or actors[-1] != "User":
-        raise ValueError(
+        raise ClassificationError(
             f"PR #{number} has changes from someone other than Renovate. "
             f"Review its compatibility and have a maintainer apply the release label."
         )
@@ -183,8 +187,16 @@ def parse_paths(value):
 
 
 if __name__ == "__main__":
-    check(
-        parse_paths(os.environ["RELEASE_PATHS"]),
-        os.environ["DEFAULT_BRANCH"],
-        os.environ.get("PR_NUMBER"),
-    )
+    number = os.environ.get("PR_NUMBER")
+    try:
+        check(
+            parse_paths(os.environ["RELEASE_PATHS"]),
+            os.environ["DEFAULT_BRANCH"],
+            number,
+        )
+    except ClassificationError as error:
+        if not number or not (output_path := os.environ.get("GITHUB_OUTPUT")):
+            raise
+        report(str(error))
+        with open(output_path, "a") as output:
+            print("invalid=true", file=output)

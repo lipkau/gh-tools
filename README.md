@@ -151,3 +151,9 @@ classification stops publication. The pipeline requires an approved stable relea
 If a merged PR needs a label corrected, fix it on that PR and rerun the newest blocked
 default-branch run. If that run can't be rerun, dispatch CI on the default branch.
 An interrupted release on a tagged commit reuses the reserved version and published digest.
+
+Run the release check before lint, tests and image builds. For PR feedback, use a small
+`workflow_run` caller that listens for completed CI runs and calls `release-feedback.yml`.
+The notifier posts or updates one bot comment for a rejected classification and removes it
+after a successful check. It uses GitHub's run and PR metadata, so its comment permission also
+works for fork PRs without downloading anything from the PR's run.
