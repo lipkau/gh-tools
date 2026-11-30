@@ -1,0 +1,24 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Explicit release labels for repositories using the container release check",
+  "lockFileMaintenance": {
+    "addLabels": ["release:patch"]
+  },
+  "packageRules": [
+    {
+      "matchUpdateTypes": ["patch", "digest", "pin", "pinDigest", "minor"],
+      "addLabels": ["release:patch"]
+    },
+    {
+      "matchUpdateTypes": ["minor"],
+      "matchCurrentVersion": "/^v?0\\./",
+      "addLabels": ["release:review"],
+      "automerge": false
+    },
+    {
+      "matchUpdateTypes": ["major", "replacement", "rollback", "bump"],
+      "addLabels": ["release:review"],
+      "automerge": false
+    }
+  ]
+}

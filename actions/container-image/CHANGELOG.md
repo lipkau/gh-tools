@@ -10,6 +10,7 @@
   their tags move. Feature branch dispatches publish only their SHA tag
 - Reuse the exact release image on a retry. Conflicting release tags fail the build
 - Provide a reusable workflow that releases the digest already built by the caller
+- Require an explicit release label before publishing images from opted-in versioned repositories
 
 ## v1.1.0
 

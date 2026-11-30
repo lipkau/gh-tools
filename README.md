@@ -126,32 +126,28 @@ Please feel free to open an issue or submit a pull request.
 
 ## Automatic container releases
 
-After the caller's image job publishes a digest, call
-`lipkau/gh-tools/.github/workflows/release-container.yml` at a pinned commit SHA. Pass the
-digest and a newline-delimited list of repository paths that affect the shipped image. The
-workflow runs on the default branch and releases the exact digest from that run, without
-rebuilding it. For example:
+Versioned image repositories call `release-check.yml` before their image job and
+`release-container.yml` after it. Pin both workflows by SHA. The check takes a newline-delimited
+list of paths affecting the shipped image. Pass its `paths` output and the image job's `digest`
+output to the release workflow so both jobs use the same path list. Include both jobs in
+`CI result`. Image publishing, releasing and cleanup use the same `ghcr-publish` job queue.
 
-```yaml
-release:
-  needs: image
-  uses: lipkau/gh-tools/.github/workflows/release-container.yml@<commit sha> # container-image/v2.0.0
-  permissions:
-    contents: write
-    packages: write
-    pull-requests: read
-  with:
-    digest: ${{ needs.image.outputs.digest }}
-    paths: |
-      Dockerfile
-      .dockerignore
-      src/
-      pyproject.toml
-```
+Set up the labels with `scripts/setup-release-labels.sh OWNER/REPO` and add
+`github>lipkau/gh-tools//renovate/container-release` to the versioned repo's Renovate config.
+Keep squash and merge commits available as appropriate. Rebase merges and direct pushes may
+leave shipped commits without the exact merged PR association the release check requires.
 
-The image job exports `steps.image.outputs.digest` and uses the same `ghcr-publish` job
-concurrency group as the release and cleanup workflows on non-PR runs, with `queue: max`.
-Add the release job to the caller's final CI result. The first release is `v1.0.0`.
-Changes since the last version default to a patch. The labels `release:minor` and
-`release:major` on merged PRs can request larger bumps. A retry of the same release
-resumes from its existing Git tag and image digest.
+For a shipped change, apply exactly one compatibility label before merging:
+
+| Label           | Use it for                                                                 |
+| --------------- | -------------------------------------------------------------------------- |
+| `release:patch` | Backward-compatible repairs and maintenance                                |
+| `release:minor` | Backward-compatible features                                               |
+| `release:major` | Changes that require users to change an existing deployment or integration |
+
+The check runs on PRs and again on the default branch before the image can publish. Release
+creation rechecks the labels and records the decisions in the Git tag. A missing or ambiguous
+classification stops publication. The pipeline requires an approved stable release baseline.
+If a merged PR needs a label corrected, fix it on that PR and rerun the newest blocked
+default-branch run. If that run can't be rerun, dispatch CI on the default branch.
+An interrupted release on a tagged commit reuses the reserved version and published digest.
