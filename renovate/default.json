@@ -39,6 +39,60 @@
       "matchCurrentVersion": "/^v?0\\./",
       "matchUpdateTypes": ["minor"],
       "automerge": false
+    },
+    {
+      "description": "Renovate reads the release notes from the repository in an image's source label. Frigate's image has no such label",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/blakeblackshear/frigate"],
+      "sourceUrl": "https://github.com/blakeblackshear/frigate"
+    },
+    {
+      "description": "Actual Budget's image has no source label to find the release notes with",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": [
+        "actualbudget/actual-server",
+        "docker.io/actualbudget/actual-server"
+      ],
+      "sourceUrl": "https://github.com/actualbudget/actual"
+    },
+    {
+      "description": "IT Tools' image has no source label to find the release notes with",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": [
+        "corentinth/it-tools",
+        "docker.io/corentinth/it-tools"
+      ],
+      "sourceUrl": "https://github.com/CorentinTh/it-tools"
+    },
+    {
+      "description": "social-to-mealie's image has no source label to find the release notes with",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/gerardpollorebozado/social-to-mealie"],
+      "sourceUrl": "https://github.com/GerardPolloRebozado/social-to-mealie"
+    },
+    {
+      "description": "Jellyfin's source label names its packaging repository, whose release tags end in a build date. The server's repository has the release notes",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/jellyfin/jellyfin"],
+      "sourceUrl": "https://github.com/jellyfin/jellyfin"
+    },
+    {
+      "description": "Redis's source label names its Docker packaging repository, which has no release notes",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["redis", "docker.io/library/redis"],
+      "sourceUrl": "https://github.com/redis/redis"
+    },
+    {
+      "description": "Authentik's Git tags are version/<version>, and Renovate also uses extractVersion to match those to a release. The prefix is optional because the image tags, which extractVersion filters too, don't have it",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/goauthentik/server"],
+      "extractVersion": "^(?:version/)?(?<version>.+)$"
+    },
+    {
+      "description": "PostgreSQL publishes no GitHub releases, so link to its release notes",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["postgres", "docker.io/library/postgres"],
+      "changelogUrl": "https://www.postgresql.org/docs/release/"
     }
   ]
 }
