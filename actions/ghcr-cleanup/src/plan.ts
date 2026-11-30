@@ -39,6 +39,7 @@ export interface Facts {
    * A missing entry means the lookup failed: the image is kept.
    */
   onDefaultBranch: Map<string, boolean>
+  previewDigests: Set<string>
   /**
    * Digests each manifest references: the platform images and attestations of
    * an image index, or nothing for a single image. A missing entry means the
@@ -47,7 +48,7 @@ export interface Facts {
   children: Map<string, string[]>
 }
 
-export type Kind = 'tagged' | 'part' | 'orphan'
+export type Kind = 'tagged' | 'preview' | 'part' | 'orphan'
 
 export interface Verdict {
   version: PackageVersion
@@ -57,7 +58,8 @@ export interface Verdict {
 }
 
 const SHA_TAG = /^sha-([0-9a-f]{7,40})$/
-const PR_TAG = /^pr-(\d+)$/
+const PR_TAG = /^pr-\d+$/
+const PR_MAX_AGE_DAYS = 7
 // 1, 1.2, 1.2.3, v1.2.3, 1.3.0-rc.1, 1.2.3+build.5
 const VERSION_TAG = /^v?\d+(\.\d+){0,2}([-+][0-9A-Za-z.-]+)?$/
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -79,17 +81,20 @@ type TagVerdict =
   | {keep: false; reason: string}
   | {defaultBranchBuild: true}
 
-function judgeTag(tag: string, settings: Settings, facts: Facts): TagVerdict {
+function protectedTag(tag: string, settings: Settings): string | undefined {
   if (tag === 'latest' || tag === branchTag(settings.defaultBranch)) {
-    return {keep: true, reason: `tagged ${tag}`}
+    return `tagged ${tag}`
   }
   if (VERSION_TAG.test(tag)) {
-    return {keep: true, reason: `release ${tag}`}
+    return `release ${tag}`
   }
   if (settings.keepTags?.test(tag)) {
-    return {keep: true, reason: `${tag} matches keep-tags`}
+    return `${tag} matches keep-tags`
   }
+  return undefined
+}
 
+function judgeTag(tag: string, settings: Settings, facts: Facts): TagVerdict {
   const sha = SHA_TAG.exec(tag)?.[1]
   if (sha !== undefined) {
     const head = facts.pulls.find(p => p.open && p.headSha.startsWith(sha))
@@ -109,11 +114,7 @@ function judgeTag(tag: string, settings: Settings, facts: Facts): TagVerdict {
     }
   }
 
-  const prNumber = PR_TAG.exec(tag)?.[1]
-  const pulls =
-    prNumber === undefined
-      ? facts.pulls.filter(p => branchTag(p.headRef) === tag)
-      : facts.pulls.filter(p => p.number === Number(prNumber))
+  const pulls = facts.pulls.filter(p => branchTag(p.headRef) === tag)
   if (pulls.length === 0) {
     // Not a PR's branch: a tag someone pushed on purpose, such as `dev`.
     return {keep: true, reason: `${tag} is not a PR branch`}
@@ -149,111 +150,135 @@ function parts(roots: Iterable<string>, facts: Facts): Set<string> {
   return found
 }
 
+function classifyVersion(
+  version: PackageVersion,
+  settings: Settings,
+  facts: Facts
+): Verdict | undefined {
+  // A published release or moving deployment alias can share a preview digest.
+  const protection = version.tags
+    .map(tag => protectedTag(tag, settings))
+    .find(Boolean)
+  if (protection) {
+    return {version, kind: 'tagged', remove: false, reason: protection}
+  }
+  if (
+    facts.previewDigests.has(version.digest) ||
+    version.tags.some(tag => PR_TAG.test(tag))
+  ) {
+    const remove = ageDays(version, settings.now) >= PR_MAX_AGE_DAYS
+    const reason = remove
+      ? 'preview expired after 7 days'
+      : 'preview younger than 7 days'
+    return {version, kind: 'preview', remove, reason}
+  }
+  if (version.tags.length === 0) {
+    const old = ageDays(version, settings.now) >= settings.orphanMinAgeDays
+    const remove = settings.deleteOrphans && old
+    const reason = remove
+      ? `untagged image older than ${settings.orphanMinAgeDays} days`
+      : 'untagged image (reported, not deleted)'
+    return {version, kind: 'orphan', remove, reason}
+  }
+
+  const tags = version.tags.map(tag => judgeTag(tag, settings, facts))
+  const kept = tags.find(tag => 'keep' in tag && tag.keep)
+  if (kept && 'reason' in kept) {
+    return {version, kind: 'tagged', remove: false, reason: kept.reason}
+  }
+  // An old preview's branch tag outweighs its SHA if the PR head merged to main.
+  const stale = tags.flatMap(tag => ('reason' in tag ? [tag.reason] : []))
+  if (stale.length > 0) {
+    return {version, kind: 'tagged', remove: true, reason: stale.join('; ')}
+  }
+  return undefined
+}
+
+function retainDefaultBranchBuilds(
+  versions: PackageVersion[],
+  settings: Settings
+): Verdict[] {
+  return versions.sort(newestFirst).map((version, index) => {
+    const branch = settings.defaultBranch
+    if (index < settings.keepCount) {
+      return {
+        version,
+        kind: 'tagged',
+        remove: false,
+        reason: `one of the newest ${settings.keepCount} ${branch} builds`
+      }
+    }
+
+    const remove = ageDays(version, settings.now) >= settings.keepDays
+    const reason = `${branch} build ${remove ? 'at least' : 'younger than'} ${settings.keepDays} days old`
+    return {version, kind: 'tagged', remove, reason}
+  })
+}
+
+function planParts(
+  versions: PackageVersion[],
+  roots: Verdict[],
+  facts: Facts
+): Verdict[] {
+  const kept = parts(
+    roots.filter(v => !v.remove).map(v => v.version.digest),
+    facts
+  )
+  const removed = parts(
+    roots.filter(v => v.remove).map(v => v.version.digest),
+    facts
+  )
+  return roots
+    .map(v =>
+      v.remove && kept.has(v.version.digest)
+        ? {...v, remove: false, reason: 'part of a kept image'}
+        : v
+    )
+    .concat(
+      versions.map(version => {
+        const remove = removed.has(version.digest) && !kept.has(version.digest)
+        const reason = remove
+          ? 'part of a deleted image'
+          : 'part of a kept image'
+        return {version, kind: 'part', remove, reason}
+      })
+    )
+}
+
 export function plan(
   versions: PackageVersion[],
   settings: Settings,
   facts: Facts
 ): Verdict[] {
-  const verdicts: Verdict[] = []
-  const defaultBranchBuilds: PackageVersion[] = []
-
-  for (const version of versions.filter(v => v.tags.length > 0)) {
-    const tagVerdicts = version.tags.map(t => judgeTag(t, settings, facts))
-    const keep = tagVerdicts.find(t => 'keep' in t && t.keep)
-    if (keep && 'reason' in keep) {
-      verdicts.push({
-        version,
-        kind: 'tagged',
-        remove: false,
-        reason: keep.reason
-      })
-      continue
-    }
-    // A closed PR's tag outweighs a sha tag on the default branch: merging
-    // with a merge commit puts the PR's head commit on the default branch,
-    // but the default-branch build is the merge commit's image.
-    const stale = tagVerdicts.flatMap(t => ('keep' in t ? [t.reason] : []))
-    if (stale.length > 0) {
-      const reason = stale.join('; ')
-      verdicts.push({version, kind: 'tagged', remove: true, reason})
-    } else {
-      defaultBranchBuilds.push(version)
-    }
+  const unreadable = versions.find(
+    version => !facts.children.has(version.digest)
+  )
+  if (unreadable) {
+    throw new Error(
+      `Cannot plan cleanup: manifest ${unreadable.digest} is unreadable`
+    )
   }
 
-  defaultBranchBuilds.sort(newestFirst).forEach((version, index) => {
-    const branch = settings.defaultBranch
-    if (index < settings.keepCount) {
-      const reason = `one of the newest ${settings.keepCount} ${branch} builds`
-      verdicts.push({version, kind: 'tagged', remove: false, reason})
-    } else if (ageDays(version, settings.now) < settings.keepDays) {
-      const reason = `${branch} build younger than ${settings.keepDays} days`
-      verdicts.push({version, kind: 'tagged', remove: false, reason})
-    } else {
-      const reason = `${branch} build older than ${settings.keepDays} days`
-      verdicts.push({version, kind: 'tagged', remove: true, reason})
-    }
-  })
-
-  const kept = verdicts.filter(v => !v.remove).map(v => v.version.digest)
-  const removed = verdicts.filter(v => v.remove).map(v => v.version.digest)
-  const keptParts = parts(kept, facts)
-  const removedParts = parts(removed, facts)
-  const untagged = versions.filter(v => v.tags.length === 0)
-
-  // Without every kept image's manifest, an untagged version could be one of
-  // its platform images: delete nothing untagged.
-  const unreadable = kept.find(digest => !facts.children.has(digest))
-  if (unreadable !== undefined) {
-    const reason = `manifest of kept image ${unreadable} unreadable`
-    for (const version of untagged) {
-      verdicts.push({version, kind: 'part', remove: false, reason})
-    }
-    return verdicts
-  }
-
-  const orphans: PackageVersion[] = []
-  for (const version of untagged) {
-    if (keptParts.has(version.digest)) {
-      const reason = 'part of a kept image'
-      verdicts.push({version, kind: 'part', remove: false, reason})
-    } else if (removedParts.has(version.digest)) {
-      const reason = 'part of a deleted image'
-      verdicts.push({version, kind: 'part', remove: true, reason})
-    } else {
-      orphans.push(version)
-    }
-  }
-
-  // An orphan is an untagged image whose tag moved on, such as an old `dev`.
-  // A deployment may still pin it by digest, so orphans are only reported
-  // unless deleteOrphans is set.
-  const orphanParts = parts(
-    orphans.map(o => o.digest),
+  const allParts = parts(
+    versions.map(v => v.digest),
     facts
   )
-  const removedOrphans = new Set<string>()
-  const keptOrphans = new Set<string>()
-  for (const version of orphans.filter(o => !orphanParts.has(o.digest))) {
-    const old = ageDays(version, settings.now) >= settings.orphanMinAgeDays
-    const remove = settings.deleteOrphans && old
-    ;(remove ? removedOrphans : keptOrphans).add(version.digest)
-    const reason = remove
-      ? `untagged image older than ${settings.orphanMinAgeDays} days`
-      : 'untagged image (reported, not deleted)'
-    verdicts.push({version, kind: 'orphan', remove, reason})
-  }
-  const removedOrphanParts = parts(removedOrphans, facts)
-  const keptOrphanParts = parts(keptOrphans, facts)
-  for (const version of orphans.filter(o => orphanParts.has(o.digest))) {
-    const remove =
-      removedOrphanParts.has(version.digest) &&
-      !keptOrphanParts.has(version.digest)
-    const reason = remove
-      ? 'part of a deleted untagged image'
-      : 'part of an untagged image'
-    verdicts.push({version, kind: 'part', remove, reason})
+  const untaggedParts: PackageVersion[] = []
+  const defaultBranchBuilds: PackageVersion[] = []
+  const roots: Verdict[] = []
+  for (const version of versions) {
+    if (version.tags.length === 0 && allParts.has(version.digest)) {
+      untaggedParts.push(version)
+    } else {
+      const verdict = classifyVersion(version, settings, facts)
+      if (verdict) {
+        roots.push(verdict)
+      } else {
+        defaultBranchBuilds.push(version)
+      }
+    }
   }
 
-  return verdicts
+  roots.push(...retainDefaultBranchBuilds(defaultBranchBuilds, settings))
+  return planParts(untaggedParts, roots, facts)
 }

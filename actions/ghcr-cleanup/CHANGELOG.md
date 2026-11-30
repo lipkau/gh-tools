@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.0.0
+
+### Changes
+
+- Expire numbered PR images and annotated previews seven days after publication. This includes
+  older previews whose tag moved to a newer build
+- Provide a reusable cleanup workflow that shares the publishing queue
+
 ## v1.0.1
 
 ### Dependencies

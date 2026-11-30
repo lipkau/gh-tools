@@ -2,14 +2,13 @@ name: Test container-image
 
 on:
   pull_request:
-    paths:
+    paths: &test_paths
       - actions/container-image/**
+      - scripts/**
       - .github/workflows/test-container-image.yml
   push:
     branches: [main]
-    paths:
-      - actions/container-image/**
-      - .github/workflows/test-container-image.yml
+    paths: *test_paths
 
 permissions:
   contents: read
@@ -42,14 +41,14 @@ jobs:
           TAGS: ${{ steps.image.outputs.tags }}
           LATEST: ${{ matrix.latest }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           printf '%s\n' "$TAGS"
           short=${HEAD_SHA:0:7}
           grep -qx "ghcr.io/lipkau/gh-tools:sha-$short" <<<"$TAGS" || { echo "::error::no sha-$short tag"; exit 1; }
           if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
-            branch=$(printf '%s' "$GITHUB_HEAD_REF" | tr -c 'A-Za-z0-9_.-' '-' | sed 's/^[.-]*//' | cut -c1-128)
-            grep -qx "ghcr.io/lipkau/gh-tools:$branch" <<<"$TAGS" || { echo "::error::no $branch tag"; exit 1; }
-            ! grep -q ':latest$' <<<"$TAGS" || { echo "::error::a pull request got latest"; exit 1; }
+            expected=$(printf '%s\n' "ghcr.io/lipkau/gh-tools:pr-$PR_NUMBER" "ghcr.io/lipkau/gh-tools:sha-$short")
+            diff -u <(sort <<<"$expected") <(sort <<<"$TAGS")
           else
             want=no; [[ $LATEST == main ]] && want=yes
             have=no; grep -q ':latest$' <<<"$TAGS" && have=yes

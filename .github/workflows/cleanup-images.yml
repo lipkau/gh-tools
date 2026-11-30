@@ -1,0 +1,36 @@
+name: Clean up container images
+
+on:
+  workflow_call:
+    inputs:
+      dry-run:
+        description: Only report what would be deleted
+        type: boolean
+        default: false
+      keep-tags:
+        description: Regular expression for extra tags to keep
+        type: string
+        default: ""
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: ghcr-publish
+      queue: max
+    permissions:
+      contents: read
+      packages: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          persist-credentials: false
+
+      - uses: ./actions/ghcr-cleanup
+        with:
+          dry-run: ${{ inputs.dry-run }}
+          keep-tags: ${{ inputs.keep-tags }}
