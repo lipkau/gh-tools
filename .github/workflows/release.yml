@@ -25,22 +25,19 @@ jobs:
 
       - name: Parse tag
         id: parse
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
-          # Get tag from push or manual input
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="${{ github.event.inputs.tag }}"
-          else
-            TAG="${{ github.ref_name }}"
-          fi
-
           # Extract action name and version
           ACTION_NAME=$(echo "$TAG" | cut -d'/' -f1)
           VERSION=$(echo "$TAG" | cut -d'/' -f2)
 
-          echo "tag=$TAG" >> $GITHUB_OUTPUT
-          echo "action_name=$ACTION_NAME" >> $GITHUB_OUTPUT
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "action_path=actions/$ACTION_NAME" >> $GITHUB_OUTPUT
+          {
+            echo "tag=$TAG"
+            echo "action_name=$ACTION_NAME"
+            echo "version=$VERSION"
+            echo "action_path=actions/$ACTION_NAME"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Verify action exists
         run: |
