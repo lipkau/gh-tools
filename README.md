@@ -48,6 +48,50 @@ Extend the preset from a repository's `renovate.json`:
 { "extends": ["github>lipkau/gh-tools//renovate/default"] }
 ```
 
+## Automatic container releases
+
+Versioned image repositories call `release-check.yml` before their image job and
+`release-container.yml` after it. Pin both workflows by SHA. The check takes a newline-delimited
+list of paths affecting the shipped image. Pass its `paths` output and the image job's `digest`
+output to the release workflow so both jobs use the same path list. Include both jobs in
+`CI result`. Image publishing, releasing and cleanup use the same `ghcr-publish` job queue.
+
+Set up the labels with `scripts/setup-release-labels.sh OWNER/REPO` and add
+`github>lipkau/gh-tools//renovate/container-release` to the versioned repo's Renovate config.
+Keep squash and merge commits available as appropriate. Rebase merges and direct pushes may
+leave shipped commits without the exact merged PR association the release check requires.
+
+For a shipped change, apply exactly one compatibility label before merging:
+
+| Label           | Use it for                                                                 |
+| --------------- | -------------------------------------------------------------------------- |
+| `release:patch` | Backward-compatible repairs and maintenance                                |
+| `release:minor` | Backward-compatible features                                               |
+| `release:major` | Changes that require users to change an existing deployment or integration |
+
+The Renovate preset labels updates to shipped dependencies. Updates to development dependencies
+and lockfile maintenance get no release label by default. A repository that ships from a lockfile
+can set a rule for that lockfile. Changes limited to the Python `dev` extra, development dependency groups, or known lint,
+type-check, and test settings in `pyproject.toml` do not count as shipped changes.
+
+The check runs on PRs and again on the default branch before the image can publish. Release
+creation rechecks the labels and records the decisions in the Git tag. A missing or ambiguous
+classification stops publication. The pipeline requires an approved stable release baseline.
+If a merged PR needs a label corrected, fix it on that PR and rerun the newest blocked
+default-branch run. If that run can't be rerun, dispatch CI on the default branch.
+An interrupted release on a tagged commit reuses the reserved version and published digest.
+
+Disable image builds on Git tag pushes and tag dispatches in automatic release repositories.
+For an initial baseline or a shipped commit without a matching PR, review the unpublished
+changes and get approval to tag the current default-branch commit. CI on the default branch
+publishes that explicit version.
+
+Run the release check before lint, tests and image builds. For PR feedback, use a small
+`workflow_run` caller that listens for completion of `.github/workflows/ci.yml` and calls `release-feedback.yml`.
+The notifier posts or updates one bot comment for a rejected classification and removes it
+after a successful check. It uses GitHub's run and PR metadata, so its comment permission also
+works for fork PRs without downloading anything from the PR's run.
+
 ## 📖 Quick Start
 
 Each action is self-contained and can be used independently. Simply reference the action in your workflow:
@@ -94,9 +138,10 @@ When adding new actions to this repository:
 
 ### Testing
 
-The repository uses Jest with a shared configuration at the root level.
-Each action can have its own test files in a `tests/` directory.
-The Jest configuration automatically detects and runs tests for all actions.
+Run `npm test` for the action tests. For the Python scripts, install
+`requirements-dev.txt` in a virtual environment and activate it. Run
+`npm run check:python` for lint, formatting and type checks, and
+`python3 -m unittest discover -s scripts` for the script tests.
 
 ## Contributing
 
@@ -123,35 +168,3 @@ Please feel free to open an issue or submit a pull request.
 ---
 
 **Made with ❤️ by [lipkau](https://github.com/lipkau)**
-
-## Automatic container releases
-
-After the caller's image job publishes a digest, call
-`lipkau/gh-tools/.github/workflows/release-container.yml` at a pinned commit SHA. Pass the
-digest and a newline-delimited list of repository paths that affect the shipped image. The
-workflow runs on the default branch and releases the exact digest from that run, without
-rebuilding it. For example:
-
-```yaml
-release:
-  needs: image
-  uses: lipkau/gh-tools/.github/workflows/release-container.yml@<commit sha> # container-image/v2.0.0
-  permissions:
-    contents: write
-    packages: write
-    pull-requests: read
-  with:
-    digest: ${{ needs.image.outputs.digest }}
-    paths: |
-      Dockerfile
-      .dockerignore
-      src/
-      pyproject.toml
-```
-
-The image job exports `steps.image.outputs.digest` and uses the same `ghcr-publish` job
-concurrency group as the release and cleanup workflows on non-PR runs, with `queue: max`.
-Add the release job to the caller's final CI result. The first release is `v1.0.0`.
-Changes since the last version default to a patch. The labels `release:minor` and
-`release:major` on merged PRs can request larger bumps. A retry of the same release
-resumes from its existing Git tag and image digest.

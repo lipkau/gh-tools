@@ -1,0 +1,58 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Explicit release labels for shipped dependency updates in versioned images",
+  "packageRules": [
+    {
+      "matchJsonata": [
+        "manager = 'dockerfile'",
+        "manager = 'pep621' and depType in ['project.dependencies', 'build-system.requires', 'requires-python']",
+        "manager = 'npm' and depType in ['dependencies', 'optionalDependencies']",
+        "manager = 'pep621' and depType = 'project.optional-dependencies' and $exists(managerData.depGroup) and managerData.depGroup != 'dev'",
+        "manager = 'pip_requirements' and packageFile = 'requirements.txt'",
+        "manager = 'pep621' and depType = 'dependency-groups' and $exists(managerData.depGroup) and $not(managerData.depGroup in ['dev', 'test', 'lint', 'typing', 'docs'])"
+      ],
+      "matchUpdateTypes": ["patch", "digest", "pin", "pinDigest"],
+      "addLabels": ["release:patch"]
+    },
+    {
+      "matchJsonata": [
+        "manager = 'dockerfile'",
+        "manager = 'pep621' and depType in ['project.dependencies', 'build-system.requires', 'requires-python']",
+        "manager = 'npm' and depType in ['dependencies', 'optionalDependencies']",
+        "manager = 'pep621' and depType = 'project.optional-dependencies' and $exists(managerData.depGroup) and managerData.depGroup != 'dev'",
+        "manager = 'pip_requirements' and packageFile = 'requirements.txt'",
+        "manager = 'pep621' and depType = 'dependency-groups' and $exists(managerData.depGroup) and $not(managerData.depGroup in ['dev', 'test', 'lint', 'typing', 'docs'])"
+      ],
+      "matchUpdateTypes": ["minor"],
+      "addLabels": ["release:patch"],
+      "matchCurrentVersion": "!/^v?0\\./"
+    },
+    {
+      "matchJsonata": [
+        "manager = 'dockerfile'",
+        "manager = 'pep621' and depType in ['project.dependencies', 'build-system.requires', 'requires-python']",
+        "manager = 'npm' and depType in ['dependencies', 'optionalDependencies']",
+        "manager = 'pep621' and depType = 'project.optional-dependencies' and $exists(managerData.depGroup) and managerData.depGroup != 'dev'",
+        "manager = 'pip_requirements' and packageFile = 'requirements.txt'",
+        "manager = 'pep621' and depType = 'dependency-groups' and $exists(managerData.depGroup) and $not(managerData.depGroup in ['dev', 'test', 'lint', 'typing', 'docs'])"
+      ],
+      "matchUpdateTypes": ["minor"],
+      "matchCurrentVersion": "/^v?0\\./",
+      "addLabels": ["release:review"],
+      "automerge": false
+    },
+    {
+      "matchJsonata": [
+        "manager = 'dockerfile'",
+        "manager = 'pep621' and depType in ['project.dependencies', 'build-system.requires', 'requires-python']",
+        "manager = 'npm' and depType in ['dependencies', 'optionalDependencies']",
+        "manager = 'pep621' and depType = 'project.optional-dependencies' and $exists(managerData.depGroup) and managerData.depGroup != 'dev'",
+        "manager = 'pip_requirements' and packageFile = 'requirements.txt'",
+        "manager = 'pep621' and depType = 'dependency-groups' and $exists(managerData.depGroup) and $not(managerData.depGroup in ['dev', 'test', 'lint', 'typing', 'docs'])"
+      ],
+      "matchUpdateTypes": ["major", "replacement", "rollback", "bump"],
+      "addLabels": ["release:review"],
+      "automerge": false
+    }
+  ]
+}

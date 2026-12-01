@@ -14,7 +14,7 @@ For previews, the age rule takes precedence over other tags such as the companio
 | matching `keep-tags`                                                            | always                                           |
 | `pr-<number>` or a manifest annotated as a preview                              | younger than seven days                          |
 | a legacy PR branch tag (`fix/x` → `fix-x`)                                      | the PR is open                                   |
-| `sha-<commit>` of the head of an open PR                                        | always                                           |
+| `sha-<commit>` of the head of an open PR for legacy, unannotated images         | always                                           |
 | `sha-<commit>` of a default-branch commit                                       | newest `keep-count`, or younger than `keep-days` |
 | `sha-<commit>` of any other commit                                              | never: a superseded or closed PR build           |
 | anything else, such as `dev`                                                    | always: it was pushed on purpose                 |

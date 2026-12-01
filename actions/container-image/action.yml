@@ -108,6 +108,14 @@ runs:
           exit 1
         fi
 
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      id: python
+      if: inputs.push != 'false' && inputs.load != 'true' && (github.ref_type == 'tag' || (github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch))
+      with:
+        python-version-file: ${{ github.action_path }}/../../.python-version
+        check-latest: true
+        update-environment: false
+
     - name: Decide what to build
       id: plan
       shell: bash
@@ -117,6 +125,7 @@ runs:
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         EVENT: ${{ github.event_name }}
         GH_TOKEN: ${{ github.token }}
+        PYTHON: ${{ steps.python.outputs.python-path }}
         REGISTRY_TOKEN: ${{ inputs.token }}
         IMAGE: ${{ inputs.image }}
         LATEST: ${{ inputs.latest }}
@@ -148,7 +157,7 @@ runs:
           if [[ $push == true ]]; then
             aliases=("$branch_tag")
             [[ $LATEST != main ]] || aliases+=(latest)
-            advance=$(python3 "$GITHUB_ACTION_PATH/../../scripts/image_tags.py" advance "$IMAGE" "$(git rev-parse HEAD)" "$REF_NAME" "${aliases[@]}")
+            advance=$("$PYTHON" "$GITHUB_ACTION_PATH/../../scripts/image_tags.py" advance "$IMAGE" "$(git rev-parse HEAD)" "$REF_NAME" "${aliases[@]}")
             [[ $advance == true ]] || branch_tag=
           fi
         elif [[ $REF_TYPE != tag ]]; then
@@ -164,10 +173,11 @@ runs:
       id: release
       shell: bash
       env:
+        PYTHON: ${{ steps.python.outputs.python-path }}
         REGISTRY_TOKEN: ${{ inputs.token }}
         IMAGE: ${{ inputs.image }}
       run: |
-        digest=$(python3 "$GITHUB_ACTION_PATH/../../scripts/image_tags.py" repair "$IMAGE" "$(git rev-parse HEAD)" "$GITHUB_REF_NAME")
+        digest=$("$PYTHON" "$GITHUB_ACTION_PATH/../../scripts/image_tags.py" repair "$IMAGE" "$(git rev-parse HEAD)" "$GITHUB_REF_NAME")
         echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
     - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0

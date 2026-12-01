@@ -3,10 +3,10 @@
 import argparse
 import os
 import re
-import subprocess
 from urllib.parse import quote
 
 from ghcr import Registry
+from github_api import github
 
 STABLE_VERSION = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 RELEASE_VERSION = re.compile(STABLE_VERSION.pattern + r"(-[0-9A-Za-z.-]+)?")
@@ -33,20 +33,9 @@ def find_release(registry, version, revision):
         raise ValueError(
             f"Release {version} conflicts with an existing image. Cut a new version."
         )
-    return published, [tag for tag, image in zip(tags, images) if image is None]
-
-
-def github(path, query, *, paginate=False):
-    command = [
-        "gh",
-        "api",
-        f"repos/{os.environ['GITHUB_REPOSITORY']}/{path}",
-        "--jq",
-        query,
+    return published, [
+        tag for tag, image in zip(tags, images, strict=True) if image is None
     ]
-    if paginate:
-        command.append("--paginate")
-    return subprocess.check_output(command, text=True).strip()
 
 
 def can_advance(registry, aliases, candidate):

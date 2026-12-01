@@ -1,0 +1,59 @@
+name: Check release classification
+
+on:
+  workflow_call:
+    inputs:
+      paths:
+        description: Newline-delimited Git pathspecs for inputs to the shipped image
+        type: string
+        required: true
+    outputs:
+      paths:
+        description: Shipped image paths to pass to the release workflow
+        value: ${{ jobs.check.outputs.paths }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      paths: ${{ inputs.paths }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: &check_release github.event_name == 'pull_request' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        with:
+          fetch-depth: 0
+          path: project
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: *check_release
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: release-tools
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: *check_release
+        with:
+          python-version-file: release-tools/.python-version
+          check-latest: true
+
+      - name: Check release labels
+        id: labels
+        if: *check_release
+        working-directory: project
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RELEASE_PATHS: ${{ inputs.paths }}
+        run: python3 ../release-tools/scripts/release_policy.py
+
+      - name: Reject malformed pull request
+        if: steps.labels.outputs.invalid == 'true'
+        run: exit 1
