@@ -71,8 +71,10 @@ For a shipped change, apply exactly one compatibility label before merging:
 
 The Renovate preset labels updates to shipped dependencies. Updates to development dependencies
 and lockfile maintenance get no release label by default. A repository that ships from a lockfile
-can set a rule for that lockfile. Changes limited to the Python `dev` extra, development dependency groups, or known lint,
-type-check, and test settings in `pyproject.toml` do not count as shipped changes.
+can set a rule for that lockfile. Changes limited to the Python `dev` extra, development dependency
+groups, or known lint, type-check, and test settings in `pyproject.toml` do not count as shipped
+changes. A development group included by a shipped group counts as shipped, including through
+another group. Add a repository-specific Renovate rule if the preset excludes such a group.
 
 The check runs on PRs and again on the default branch before the image can publish. Release
 creation rechecks the labels and records the decisions in the Git tag. A missing or ambiguous

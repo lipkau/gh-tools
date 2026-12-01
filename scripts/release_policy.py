@@ -52,12 +52,37 @@ def validate_paths(base, revision, paths):
             )
 
 
+def normalize_group(name):
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def shipped_dependency_groups(groups):
+    by_name = {
+        normalize_group(name): requirements for name, requirements in groups.items()
+    }
+    pending = set(by_name) - {"dev", "test", "lint", "typing", "docs"}
+    shipped = set()
+    while pending:
+        name = pending.pop()
+        shipped.add(name)
+        includes = {
+            normalize_group(item["include-group"])
+            for item in by_name[name]
+            if isinstance(item, dict) and "include-group" in item
+        }
+        pending.update((includes & by_name.keys()) - shipped)
+    return {
+        name: requirements
+        for name, requirements in groups.items()
+        if normalize_group(name) in shipped
+    }
+
+
 def shipped_project(revision, path):
     config = tomllib.loads(git("show", f"{revision}:{path}"))
-    groups = config.get("dependency-groups", {})
-    for group in ("dev", "test", "lint", "typing", "docs"):
-        groups.pop(group, None)
-    if not groups:
+    if groups := shipped_dependency_groups(config.get("dependency-groups", {})):
+        config["dependency-groups"] = groups
+    else:
         config.pop("dependency-groups", None)
     tools = config.get("tool", {})
     for tool in ("ruff", "pyright", "pytest", "coverage", "mypy", "black", "isort"):

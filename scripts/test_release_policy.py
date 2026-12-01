@@ -115,6 +115,27 @@ class VersionTests(unittest.TestCase):
                 )
             )
 
+    def test_groups_included_by_shipped_groups_count_as_shipped(self):
+        project = """[dependency-groups]
+production = [{include-group = "Runtime.Common"}, {include-group = "Docs"}]
+runtime_common = [{include-group = "DEV"}]
+dev = ["httpx==0.28.0"]
+docs = ["markdown==3.8"]
+test = ["pytest==9.0.0"]
+"""
+        before = self.commit("pyproject.toml", project)
+        with patch("release_policy.git", self.git):
+            for old, new, expected in (
+                ("httpx==0.28.0", "httpx==0.28.1", True),
+                ("markdown==3.8", "markdown==3.9", True),
+                ("pytest==9.0.0", "pytest==9.0.1", False),
+            ):
+                with self.subTest(dependency=old):
+                    after = self.commit("pyproject.toml", project.replace(old, new))
+                    self.assertEqual(
+                        shipped_change(before, after, ["pyproject.toml"]), expected
+                    )
+
     def test_shipped_path_must_match_at_least_one_revision(self):
         before = self.commit("to-delete", "content")
         (self.repo / "to-delete").unlink()
