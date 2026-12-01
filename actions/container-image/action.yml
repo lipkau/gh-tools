@@ -163,10 +163,12 @@ runs:
         elif [[ $REF_TYPE != tag ]]; then
           preview=true
         fi
-        echo "branch-tag=$branch_tag" >> "$GITHUB_OUTPUT"
-        echo "preview=$preview" >> "$GITHUB_OUTPUT"
-        echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
-        echo "push=$push" >> "$GITHUB_OUTPUT"
+        {
+          echo "branch-tag=$branch_tag"
+          echo "preview=$preview"
+          echo "platforms=$platforms"
+          echo "push=$push"
+        } >> "$GITHUB_OUTPUT"
 
     - name: Reuse an existing release image
       if: github.ref_type == 'tag' && steps.plan.outputs.push == 'true'
