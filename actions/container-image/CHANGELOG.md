@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.0.1
+
+### Fixes
+
+- Require release classification when a shipped Python dependency group includes a development
+  group whose dependencies change, including through nested includes
+
 ## v2.0.0
 
 ### Changes
