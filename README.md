@@ -36,6 +36,14 @@ one pull request per update and merges minor, patch and digest updates once CI p
 and merges once CI passes; npm regenerates the lock file only from releases that are at least 3 days
 old.
 
+Without more setup, an automerged PR stays open until Renovate's next run, which can be hours later,
+and looks like one that needs a review. So a public repository turns on GitHub's "Allow auto-merge",
+and GitHub merges the PR as soon as its required checks pass. A private repository on GitHub's free plan
+has no auto-merge and no rulesets, so it sets `"automergeType": "branch"` in its `renovate.json` and
+runs CI on pushes to `renovate/**`. Renovate then merges the tested branch without a PR and opens one
+only when CI fails or the update waits for a review. A repository with a ruleset that requires PRs
+can't use branch automerge.
+
 Renovate reads release notes from the GitHub repository in an image's source label. Some images have
 no such label, name a packaging repository, use Git tags that Renovate can't match, or have no GitHub
 releases. The preset sets where to find those images' release notes. Add a rule here when that is
@@ -59,7 +67,11 @@ output to the release workflow so both jobs use the same path list. Include both
 Set up the labels with `scripts/setup-release-labels.sh OWNER/REPO` and add
 `github>lipkau/gh-tools//renovate/container-release` to the versioned repo's Renovate config.
 Keep squash and merge commits available as appropriate. Rebase merges and direct pushes may
-leave shipped commits without the exact merged PR association the release check requires.
+leave shipped commits without the exact merged PR association the release check requires. The one
+exception is Renovate's branch automerge: a verified commit by `renovate[bot]` with no PR is
+classified by its `Release: patch|minor|major` trailer, which the preset sets alongside the label.
+A repository rule that adds `release:patch` to a shipped update also sets
+`"commitBody": "Release: patch"`.
 
 For a shipped change, apply exactly one compatibility label before merging:
 
@@ -76,8 +88,10 @@ groups, or known lint, type-check, and test settings in `pyproject.toml` do not 
 changes. A development group included by a shipped group counts as shipped, including through
 another group. Add a repository-specific Renovate rule if the preset excludes such a group.
 
-The check runs on PRs and again on the default branch before the image can publish. Release
-creation rechecks the labels and records the decisions in the Git tag. A missing or ambiguous
+The check runs on PRs, on `renovate/**` branches, and again on the default branch before the image
+can publish. On a Renovate branch it fails a shipped update without a release trailer, so Renovate
+opens a PR for it instead of merging it. Release creation rechecks the labels and records the
+decisions in the Git tag. A missing or ambiguous
 classification stops publication. The pipeline requires an approved stable release baseline.
 If a merged PR needs a label corrected, fix it on that PR and rerun the newest blocked
 default-branch run. If that run can't be rerun, dispatch CI on the default branch.

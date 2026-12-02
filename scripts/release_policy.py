@@ -15,6 +15,10 @@ LEVELS = ("patch", "minor", "major")
 RENOVATE = "renovate[bot]"
 BREAKING_TITLE = re.compile(r"^[A-Za-z][\w-]*(?:\([^)]+\))?!:")
 PR_FIELDS = "{number, title, labels: [.labels[].name], author: .user.login}"
+COMMIT_FIELDS = (
+    "{author: .author.login, verified: .commit.verification.verified, "
+    "parents: (.parents | length)}"
+)
 
 
 class ClassificationError(ValueError):
@@ -179,23 +183,59 @@ def merged_pull_request(sha, branch):
         f"and .base.ref == {json.dumps(branch)}) | {PR_FIELDS}"
     )
     matches = github(f"commits/{sha}/pulls", query, paginate=True).splitlines()
-    if len(matches) != 1:
+    if len(matches) > 1:
         raise ValueError(
-            f"Shipped commit {sha} must match exactly one PR merged into {branch}. "
-            "For a direct push or unmatched merge, review the unpublished changes, "
-            "approve an explicit version tag on the current default branch, then rerun main CI."
+            f"Shipped commit {sha} matches several PRs merged into {branch}."
         )
-    return json.loads(matches[0])
+    return json.loads(matches[0]) if matches else None
+
+
+def renovate_commit(sha, branch):
+    """The release level of a commit Renovate's branch automerge pushed without a PR.
+
+    Renovate signs its commits through GitHub's API, so a verified commit authored by
+    renovate[bot] is Renovate's own, just like a PR that has only Renovate's commits. Its
+    `Release:` trailer comes from the container-release preset, as the label would on a PR.
+    """
+    commit = json.loads(github(f"commits/{sha}", COMMIT_FIELDS))
+    if commit != {"author": RENOVATE, "verified": True, "parents": 1}:
+        raise ValueError(
+            f"Shipped commit {sha} must match exactly one PR merged into {branch}, "
+            "or be a verified Renovate commit. For a direct push or unmatched merge, "
+            "review the unpublished changes, approve an explicit version tag on the "
+            "current default branch, then rerun main CI."
+        )
+    levels = git(
+        "log", "-1", "--format=%(trailers:key=Release,valueonly,separator=%x2C)", sha
+    )
+    if levels not in LEVELS:
+        raise ClassificationError(
+            f"Renovate commit {sha} needs exactly one `Release: patch`, `Release: minor` "
+            f"or `Release: major` trailer. Found: {levels or 'none'}. Add a Renovate rule "
+            "that sets commitBody, or merge the update through a labeled PR."
+        )
+    if BREAKING_TITLE.match(git("log", "-1", "--format=%s", sha)) and levels != "major":
+        raise ClassificationError(
+            f"Renovate commit {sha} has a breaking-change title and needs `Release: major`."
+        )
+    return levels
+
+
+def merged_change(sha, branch):
+    """(what merged sha, its release level): the PR, or else Renovate's own commit."""
+    if pr := merged_pull_request(sha, branch):
+        return f"PR #{pr['number']}", classify(pr)
+    return f"Commit {sha[:12]}", renovate_commit(sha, branch)
 
 
 @dataclass(frozen=True)
 class ReleasePlan:
     version: str
-    decisions: tuple[tuple[int, str], ...] = ()
+    decisions: tuple[tuple[str, str], ...] = ()
 
     @property
     def notes(self):
-        return "\n".join(f"PR #{number}: {level}" for number, level in self.decisions)
+        return "\n".join(f"{change}: {level}" for change, level in self.decisions)
 
 
 def release_plan(revision, versions, paths, branch):
@@ -221,8 +261,8 @@ def release_plan(revision, versions, paths, branch):
     ).splitlines()
     for sha in commits:
         if shipped_change(f"{sha}^1", sha, paths):
-            pr = merged_pull_request(sha, branch)
-            decisions[pr["number"]] = classify(pr)
+            change, level = merged_change(sha, branch)
+            decisions[change] = level
 
     level = max(decisions.values(), key=LEVELS.index)
     major, minor, patch = (int(part) for part in previous[1:].split("."))
@@ -241,16 +281,20 @@ def report(message):
             print(message, file=output)
 
 
-def check(paths, branch, number):
+def check(paths, branch, number, ref=None):
     revision = git("rev-parse", "HEAD")
-    if number:
+    if number or (ref and ref != branch):
         base = f"{revision}^1"
         validate_paths(base, revision, paths)
         shipped = shipped_change(base, revision, paths)
-        if level := classify(
-            pull_request(number, wait_for_label=shipped), shipped=shipped
-        ):
-            report(f"PR #{number}: {level}")
+        if number:
+            if level := classify(
+                pull_request(number, wait_for_label=shipped), shipped=shipped
+            ):
+                report(f"PR #{number}: {level}")
+        elif shipped:
+            # A Renovate branch that automerge will push to the default branch without a PR.
+            report(f"Commit {revision[:12]}: {renovate_commit(revision, branch)}")
         return
 
     default = f"origin/{branch}"
@@ -274,6 +318,7 @@ def main():
             parse_paths(os.environ["RELEASE_PATHS"]),
             os.environ["DEFAULT_BRANCH"],
             number,
+            os.environ.get("REF_NAME"),
         )
     except ClassificationError as error:
         if not number or not (output_path := os.environ.get("GITHUB_OUTPUT")):

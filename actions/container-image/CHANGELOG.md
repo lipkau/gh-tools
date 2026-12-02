@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.1.0
+
+### Features
+
+- The release check accepts a verified `renovate[bot]` commit that Renovate's branch automerge
+  pushed without a PR, classified by its `Release:` trailer. It also checks `renovate/**` branches,
+  so an unclassified shipped update fails CI there and gets a PR instead of being merged
+- The `container-release` Renovate preset adds a `Release: patch` trailer wherever it adds the
+  `release:patch` label
+
 ## v2.0.1
 
 ### Fixes

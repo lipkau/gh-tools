@@ -7,14 +7,18 @@ from unittest.mock import patch
 
 from release_policy import (
     ReleasePlan,
+    check,
     classify,
     main,
     merged_pull_request,
     release_plan,
+    renovate_commit,
     shipped_change,
     stable_tags,
     validate_paths,
 )
+
+RENOVATE_COMMIT = '{"author": "renovate[bot]", "verified": true, "parents": 1}'
 
 
 class VersionTests(unittest.TestCase):
@@ -35,14 +39,16 @@ class VersionTests(unittest.TestCase):
         self.commit("app", "original")
         git("tag", "v1.2.3")
 
-    def commit(self, path, text):
+    def commit(self, path, text, message=None):
         (self.repo / path).write_text(text)
         self.git("add", path)
-        self.git("commit", "--quiet", "-m", text)
+        self.git("commit", "--quiet", "-m", message or text)
         return self.git("rev-parse", "HEAD")
 
-    def decide(self, candidate, labels, versions=("v1.2.3",)):
+    def decide(self, candidate, labels, versions=("v1.2.3",), without_pr=()):
         def pr(sha, branch):
+            if sha in without_pr:
+                return None
             return {
                 "number": sha,
                 "labels": labels.get(sha, []),
@@ -57,6 +63,7 @@ class VersionTests(unittest.TestCase):
                 side_effect=lambda base, rev: self.git("merge-base", base, rev) == base,
             ),
             patch("release_policy.merged_pull_request", side_effect=pr),
+            patch("release_policy.github", return_value=RENOVATE_COMMIT),
         ):
             return release_plan(candidate, versions, ["app"], "main")
 
@@ -78,6 +85,16 @@ class VersionTests(unittest.TestCase):
         plan = self.decide(later, {app: ["release:minor"], later: ["release:major"]})
         assert plan is not None
         self.assertEqual(plan.version, "v2.0.0")
+
+    def test_renovate_branch_automerge_commit_is_classified_by_its_trailer(self):
+        app = self.commit("app", "feature")
+        renovate = self.commit(
+            "app", "update", "fix(deps): update app\n\nRelease: patch"
+        )
+        plan = self.decide(renovate, {app: ["release:minor"]}, without_pr={renovate})
+        assert plan is not None
+        self.assertEqual(plan.version, "v1.3.0")
+        self.assertEqual(plan.notes, f"PR #{app}: minor\nCommit {renovate[:12]}: patch")
 
     def test_stable_baseline_is_required_and_an_existing_tag_resumes(self):
         app = self.commit("app", "feature")
@@ -201,17 +218,69 @@ class ClassificationTests(unittest.TestCase):
         ):
             self.assertEqual(classify(pr), "patch")
 
-    def test_main_rejects_a_commit_without_an_exact_merged_pr(self):
-        with (
-            patch("release_policy.github", return_value="") as request,
-            self.assertRaisesRegex(ValueError, "exactly one PR"),
-        ):
-            merged_pull_request("abc123", "main")
+    def test_main_matches_only_a_pr_merged_as_the_commit(self):
+        with patch("release_policy.github", return_value="") as request:
+            self.assertIsNone(merged_pull_request("abc123", "main"))
         self.assertIn('.merge_commit_sha == "abc123"', request.call_args.args[1])
         self.assertIn('.base.ref == "main"', request.call_args.args[1])
+        with (
+            patch("release_policy.github", return_value="{}\n{}"),
+            self.assertRaisesRegex(ValueError, "several PRs"),
+        ):
+            merged_pull_request("abc123", "main")
+
+    def test_a_commit_without_a_pr_must_be_renovates_own(self):
+        for commit in (
+            '{"author": "owner", "verified": true, "parents": 1}',
+            '{"author": "renovate[bot]", "verified": false, "parents": 1}',
+            '{"author": "renovate[bot]", "verified": true, "parents": 2}',
+        ):
+            with (
+                self.subTest(commit=commit),
+                patch("release_policy.github", return_value=commit),
+                self.assertRaisesRegex(ValueError, "exactly one PR"),
+            ):
+                renovate_commit("abc123", "main")
+
+    def test_renovate_commit_needs_one_release_trailer(self):
+        for trailers in ("", "review", "patch,minor"):
+            with (
+                self.subTest(trailers=trailers),
+                patch("release_policy.github", return_value=RENOVATE_COMMIT),
+                patch("release_policy.git", return_value=trailers),
+                self.assertRaisesRegex(ValueError, "exactly one `Release: patch`"),
+            ):
+                renovate_commit("abc123", "main")
+        with (
+            patch("release_policy.github", return_value=RENOVATE_COMMIT),
+            patch("release_policy.git", side_effect=["minor", "fix(deps)!: drop v1"]),
+            self.assertRaisesRegex(ValueError, "needs `Release: major`"),
+        ):
+            renovate_commit("abc123", "main")
 
 
 class ReleaseCheckTests(unittest.TestCase):
+    def test_renovate_branch_must_carry_its_release_level_before_automerge(self):
+        with (
+            patch(
+                "release_policy.git", side_effect=["abcdef1234567890", "patch", "fix"]
+            ),
+            patch("release_policy.validate_paths"),
+            patch("release_policy.shipped_change", return_value=True),
+            patch("release_policy.github", return_value=RENOVATE_COMMIT),
+            patch("release_policy.report") as report,
+        ):
+            check(["Dockerfile"], "main", None, "renovate/app-1.x")
+        report.assert_called_once_with("Commit abcdef123456: patch")
+        with (
+            patch("release_policy.git", side_effect=["abcdef1234567890", ""]),
+            patch("release_policy.validate_paths"),
+            patch("release_policy.shipped_change", return_value=True),
+            patch("release_policy.github", return_value=RENOVATE_COMMIT),
+            self.assertRaisesRegex(ValueError, "Found: none"),
+        ):
+            check(["Dockerfile"], "main", None, "renovate/app-1.x")
+
     def test_bad_pr_sets_rejection_output(self):
         with TemporaryDirectory() as work:
             output = Path(work) / "output"
