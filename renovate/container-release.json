@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Explicit release labels for shipped dependency updates in versioned images",
+  "description": "Explicit release labels for shipped dependency updates in versioned images. The Release trailer classifies a commit that branch automerge pushes without a PR",
   "packageRules": [
     {
       "matchJsonata": [
@@ -12,7 +12,8 @@
         "manager = 'pep621' and depType = 'dependency-groups' and $exists(managerData.depGroup) and $not(managerData.depGroup in ['dev', 'test', 'lint', 'typing', 'docs'])"
       ],
       "matchUpdateTypes": ["patch", "digest", "pin", "pinDigest"],
-      "addLabels": ["release:patch"]
+      "addLabels": ["release:patch"],
+      "commitBody": "Release: patch"
     },
     {
       "matchJsonata": [
@@ -25,7 +26,8 @@
       ],
       "matchUpdateTypes": ["minor"],
       "addLabels": ["release:patch"],
-      "matchCurrentVersion": "!/^v?0\\./"
+      "matchCurrentVersion": "!/^v?0\\./",
+      "commitBody": "Release: patch"
     },
     {
       "matchJsonata": [
