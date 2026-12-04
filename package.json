@@ -30,7 +30,7 @@
     "check:python": "ruff check scripts && ruff format --check scripts && pyright"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.9",
+    "@biomejs/biome": "2.6.10",
     "@tsconfig/node26": "26.0.2",
     "@tsconfig/strictest": "2.0.9",
     "@types/node": "26.6.11",
