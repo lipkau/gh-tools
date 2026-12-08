@@ -7,7 +7,8 @@ so a change here reaches them only through Renovate's pull requests.
 ## Validate
 
 Run `npm run lint && npm run type-check && npm run build && npm test` before committing. CI also
-fails when `npm run build` changes a committed `dist/`, so commit the rebuilt `dist/`.
+fails when `npm run build` changes a committed `dist/`, so commit the rebuilt `dist/`. On
+Renovate's pull requests, `renovate-dist.yml` rebuilds and commits it.
 For Python changes, install `requirements-dev.txt` in a virtual environment and run
 `npm run check:python && python3 -m unittest discover -s scripts`.
 
