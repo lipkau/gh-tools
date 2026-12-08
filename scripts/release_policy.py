@@ -284,8 +284,8 @@ def report(message):
 def check(paths, branch, number, ref=None):
     """Check the release classification; on the default branch, return the image's version.
 
-    That is the release this commit will get, or the latest release when nothing shipped has
-    changed since it. It is empty for a commit older than the latest release.
+    That is the release this commit will get, or else the newest release in its history when
+    nothing shipped has changed since. It is empty for a shipped change that was never released.
     """
     revision = git("rev-parse", "HEAD")
     if number or (ref and ref != branch):
@@ -309,8 +309,10 @@ def check(paths, branch, number, ref=None):
     if plan := release_plan(revision, versions, paths, branch):
         report(f"Release {plan.version}\n\n{plan.notes}")
         return plan.version
-    latest = git("rev-parse", f"{versions[0]}^{{commit}}")
-    return versions[0] if is_ancestor(latest, revision) else ""
+    released = stable_tags("--merged", revision)
+    if released and not shipped_change(released[0], revision, paths):
+        return released[0]
+    return ""
 
 
 def parse_paths(value):

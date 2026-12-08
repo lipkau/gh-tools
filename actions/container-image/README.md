@@ -57,8 +57,8 @@ jobs:
 
 A versioned repository's release tags the image its default-branch build already pushed, so the
 tag doesn't exist yet while the image builds. To let the image report its version anyway, pass the
-`version` output of `release-check.yml`. That is the release the commit will get, or the latest
-release when nothing shipped has changed since:
+`version` output of `release-check.yml`. That is the release the commit will get, or else the
+newest release in its history when nothing shipped has changed since:
 
 ```yaml
 needs: [checks, release-check]
@@ -82,7 +82,8 @@ concurrency:
 ```
 
 A newer pending run then replaces an older pending one. That is safe: the newer run's release
-includes every change since the last release tag.
+includes every change since the last release tag. Rerun only the newest run: a rerun of an older
+one would replace a newer pending run, whose changes then wait for the next run.
 
 ## Test before pushing
 

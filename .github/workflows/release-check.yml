@@ -13,9 +13,10 @@ on:
         value: ${{ jobs.check.outputs.paths }}
       version:
         description: >-
-          On the default branch, the release this commit will get, or the latest release when
-          nothing shipped has changed since it. Pass it to the container-image action's `version`.
-          Empty on pull requests and other branches.
+          On the default branch, the release this commit will get, or else the newest release in
+          its history when nothing shipped has changed since. Pass it to the container-image
+          action's `version`. Empty on pull requests, other branches, and for a shipped change
+          that was never released.
         value: ${{ jobs.check.outputs.version }}
 
 jobs:

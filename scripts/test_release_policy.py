@@ -95,9 +95,13 @@ class VersionTests(unittest.TestCase):
         self.assertEqual(self.check({}), "v1.2.3")
         app = self.commit("app", "fix")
         self.assertEqual(self.check({app: ["release:patch"]}), "v1.2.4")
+        later = self.commit("app", "another fix")
         self.git("tag", "v1.2.4")
+        # Reruns of older commits after a newer release:
         self.git("checkout", "--quiet", docs)
-        self.assertEqual(self.check({}, main=app), "")
+        self.assertEqual(self.check({}, main=later), "v1.2.3")
+        self.git("checkout", "--quiet", app)
+        self.assertEqual(self.check({}, main=later), "")
 
     def test_docs_do_not_release_and_a_patch_must_be_explicit(self):
         docs = self.commit("README.md", "docs")

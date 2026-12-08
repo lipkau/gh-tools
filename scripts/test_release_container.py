@@ -76,8 +76,12 @@ class ReleaseRetryTests(unittest.TestCase):
             {candidate.digest: candidate}, versions={candidate.digest: "v1.0.0"}
         )
         with (
-            patch.dict(os.environ, {"DEFAULT_BRANCH": "main"}),
+            patch.dict(
+                os.environ, {"DEFAULT_BRANCH": "main", "GITHUB_OUTPUT": os.devnull}
+            ),
             patch("release_container.git", return_value=revision) as git,
+            patch("release_container.github", return_value=""),
+            patch("release_container.subprocess.run") as publish_notes,
             patch("release_container.is_ancestor", return_value=True),
             patch("release_container.stable_tags", return_value=["v1.0.0"]),
             patch("release_container.release_plan", return_value=ReleasePlan("v1.0.1")),
@@ -88,3 +92,4 @@ class ReleaseRetryTests(unittest.TestCase):
             release("lipkau/app", registry, candidate.digest, ["Dockerfile"])
         self.assertNotIn("tag", [call.args[0] for call in git.call_args_list])
         self.assertEqual(registry.tags, {candidate.digest: candidate})
+        publish_notes.assert_not_called()

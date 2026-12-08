@@ -5,7 +5,7 @@
 ### Features
 
 - `release-check.yml` outputs `version` on the default branch: the release the commit will get, or
-  the latest release when nothing shipped has changed since
+  else the newest release in its history when nothing shipped has changed since
 - The `version` input passes that version to the build as the `VERSION` build argument and records
   it in the `net.lipkau.container-image.version` label and annotation
 - `release-container.yml` refuses to release an image recorded with a different version, such as
