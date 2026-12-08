@@ -29,6 +29,12 @@ inputs:
   build-args:
     description: Build arguments, one `NAME=value` per line
     default: ""
+  version:
+    description: >-
+      The release the image is built for, such as `v1.2.3`: the `version` output of
+      `release-check.yml`. Passed as the `VERSION` build argument and recorded in the image, so
+      the release refuses an image built for another version. Empty builds without it.
+    default: ""
   checkout:
     description: "`false` when the job has already checked out the commit to build"
     default: "true"
@@ -68,6 +74,7 @@ runs:
         LATEST: ${{ inputs.latest }}
         PUSH: ${{ inputs.push }}
         LOAD: ${{ inputs.load }}
+        VERSION: ${{ inputs.version }}
       run: |
         if [[ $EVENT == pull_request_target ]]; then
           echo "::error::Use pull_request for preview builds."
@@ -83,6 +90,10 @@ runs:
         fi
         if [[ $LOAD != true && $LOAD != false ]]; then
           echo "::error::load must be \"true\" or \"false\", not \"$LOAD\""
+          exit 1
+        fi
+        if [[ -n $VERSION && ! $VERSION =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "::error::version must look like v1.2.3, not \"$VERSION\""
           exit 1
         fi
 
@@ -203,7 +214,10 @@ runs:
         DOCKER_METADATA_ANNOTATIONS_LEVELS: ${{ inputs.load == 'true' && 'manifest' || 'manifest,index' }}
       with:
         images: ${{ inputs.image }}
-        annotations: ${{ steps.plan.outputs.preview == 'true' && 'net.lipkau.container-image.preview=true' || '' }}
+        annotations: |
+          ${{ steps.plan.outputs.preview == 'true' && 'net.lipkau.container-image.preview=true' || '' }}
+          ${{ inputs.version && format('net.lipkau.container-image.version={0}', inputs.version) || '' }}
+        labels: ${{ inputs.version && format('net.lipkau.container-image.version={0}', inputs.version) || '' }}
         # The first tag that applies decides `latest`. With latest=auto only a semver tag without a
         # pre-release part (v1.2.3, not v1.3.0-rc.1) adds it, so the semver patterns come first.
         flavor: |
@@ -225,7 +239,9 @@ runs:
         context: ${{ inputs.context }}
         file: ${{ inputs.file }}
         target: ${{ inputs.target }}
-        build-args: ${{ inputs.build-args }}
+        build-args: |
+          ${{ inputs.build-args }}
+          ${{ inputs.version && format('VERSION={0}', inputs.version) || '' }}
         platforms: ${{ steps.plan.outputs.platforms }}
         push: ${{ steps.plan.outputs.push }}
         load: ${{ inputs.load == 'true' }}

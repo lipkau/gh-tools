@@ -11,6 +11,13 @@ on:
       paths:
         description: Shipped image paths to pass to the release workflow
         value: ${{ jobs.check.outputs.paths }}
+      version:
+        description: >-
+          On the default branch, the release this commit will get, or else the newest release in
+          its history when nothing shipped has changed since. Pass it to the container-image
+          action's `version`. Empty on pull requests, other branches, and for a shipped change
+          that was never released.
+        value: ${{ jobs.check.outputs.version }}
 
 jobs:
   check:
@@ -21,6 +28,7 @@ jobs:
       pull-requests: read
     outputs:
       paths: ${{ inputs.paths }}
+      version: ${{ steps.labels.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         # Renovate's branch automerge pushes a renovate/ branch to the default branch without a PR.

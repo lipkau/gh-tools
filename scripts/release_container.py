@@ -84,6 +84,15 @@ def release(repo, registry, digest, paths):
             raise ValueError(
                 f"Image {digest} is missing or does not identify commit {revision}"
             )
+    # The image job got its version from the release check. A run that started before an
+    # earlier commit's release was tagged planned too low a version.
+    built = registry.version(image)
+    if built is not None and built != version:
+        raise ValueError(
+            f"Image {image.digest} was built as {built}, but this commit releases {version}. "
+            "If this is the newest default-branch run, rerun all its jobs to rebuild the image; "
+            "otherwise the newer run releases this change."
+        )
 
     if version not in versions:
         reserve_version(version, revision, plan.notes)

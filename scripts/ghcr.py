@@ -9,6 +9,8 @@ from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 REVISION = "org.opencontainers.image.revision"
+# Set by the container-image action's `version` input: the release the image was built for.
+VERSION = "net.lipkau.container-image.version"
 MANIFEST_TYPES = (
     "application/vnd.oci.image.index.v1+json, "
     "application/vnd.docker.distribution.manifest.list.v2+json, "
@@ -71,15 +73,22 @@ class Registry:
         return manifest
 
     def revision(self, manifest):
+        return self._label(manifest, REVISION)
+
+    def version(self, manifest):
+        return self._label(manifest, VERSION)
+
+    def _label(self, manifest, key):
+        """The manifest's annotation, or else its image config's label."""
         document = json.loads(manifest.body)
-        revision = (document.get("annotations") or {}).get(REVISION)
-        if revision is None and (config := document.get("config")):
+        value = (document.get("annotations") or {}).get(key)
+        if value is None and (config := document.get("config")):
             with self._request(
                 f"/blobs/{quote(config['digest'], safe=':')}", {}
             ) as response:
                 labels = (json.load(response).get("config") or {}).get("Labels") or {}
-                revision = labels.get(REVISION)
-        return revision
+                value = labels.get(key)
+        return value
 
     def tag(self, manifest, ref):
         with self._request(

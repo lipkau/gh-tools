@@ -282,6 +282,11 @@ def report(message):
 
 
 def check(paths, branch, number, ref=None):
+    """Check the release classification; on the default branch, return the image's version.
+
+    That is the release this commit will get, or else the newest release in its history when
+    nothing shipped has changed since. It is empty for a shipped change that was never released.
+    """
     revision = git("rev-parse", "HEAD")
     if number or (ref and ref != branch):
         base = f"{revision}^1"
@@ -300,8 +305,14 @@ def check(paths, branch, number, ref=None):
     default = f"origin/{branch}"
     if not is_ancestor(revision, default):
         raise ValueError(f"{revision} is not on {branch}")
-    if plan := release_plan(revision, stable_tags("--merged", default), paths, branch):
+    versions = stable_tags("--merged", default)
+    if plan := release_plan(revision, versions, paths, branch):
         report(f"Release {plan.version}\n\n{plan.notes}")
+        return plan.version
+    released = stable_tags("--merged", revision)
+    if released and not shipped_change(released[0], revision, paths):
+        return released[0]
+    return ""
 
 
 def parse_paths(value):
@@ -313,19 +324,24 @@ def parse_paths(value):
 
 def main():
     number = os.environ.get("PR_NUMBER")
+    output_path = os.environ.get("GITHUB_OUTPUT")
     try:
-        check(
+        version = check(
             parse_paths(os.environ["RELEASE_PATHS"]),
             os.environ["DEFAULT_BRANCH"],
             number,
             os.environ.get("REF_NAME"),
         )
     except ClassificationError as error:
-        if not number or not (output_path := os.environ.get("GITHUB_OUTPUT")):
+        if not number or not output_path:
             raise
         report(str(error))
         with open(output_path, "a") as output:
             print("invalid=true", file=output)
+        return
+    if version and output_path:
+        with open(output_path, "a") as output:
+            print(f"version={version}", file=output)
 
 
 if __name__ == "__main__":
