@@ -90,7 +90,8 @@ def release(repo, registry, digest, paths):
     if built is not None and built != version:
         raise ValueError(
             f"Image {image.digest} was built as {built}, but this commit releases {version}. "
-            "Rerun all jobs of this commit's CI to rebuild the image."
+            "If this is the newest default-branch run, rerun all its jobs to rebuild the image; "
+            "otherwise the newer run releases this change."
         )
 
     if version not in versions:

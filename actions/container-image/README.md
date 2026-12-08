@@ -72,8 +72,9 @@ The Dockerfile receives it as the `VERSION` build argument, such as `v1.2.3`. Pu
 no version and get no `VERSION`, so give the argument a default. The image also records it in the
 `net.lipkau.container-image.version` label and annotation, and `release-container.yml` refuses to
 release an image recorded with a different version. That happens when a default-branch run checks
-its release before the previous run has tagged its own: rerun all jobs of the refused run. To
-make it rare, run CI on the default branch one run at a time:
+its release before the previous run has tagged its own. If the refused run is still the newest,
+rerun all its jobs; otherwise the newer run releases its changes. To make it rare, run CI on the
+default branch one run at a time:
 
 ```yaml
 concurrency:
