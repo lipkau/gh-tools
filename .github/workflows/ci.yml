@@ -5,6 +5,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # renovate-dist.yml dispatches CI after pushing a rebuilt dist/ to a Renovate branch.
+  workflow_dispatch:
 
 jobs:
   lint-workflows:
