@@ -70,6 +70,7 @@ jobs:
           load: "true"
           context: actions/container-image/tests
           build-args: GREETING=hi
+          version: v1.2.3
           platforms: linux/amd64
 
       - name: Run the loaded image
@@ -79,6 +80,10 @@ jobs:
           [[ -n $REF ]] || { echo "::error::no ref output"; exit 1; }
           out=$(docker run --rm "$REF")
           [[ $out == hi ]] || { echo "::error::expected hi, got $out"; exit 1; }
+          out=$(docker run --rm "$REF" cat /version)
+          [[ $out == v1.2.3 ]] || { echo "::error::expected build argument v1.2.3, got $out"; exit 1; }
+          out=$(docker inspect --format '{{ index .Config.Labels "net.lipkau.container-image.version" }}' "$REF")
+          [[ $out == v1.2.3 ]] || { echo "::error::expected version label v1.2.3, got $out"; exit 1; }
 
   load-refuses-several-platforms:
     runs-on: ubuntu-latest

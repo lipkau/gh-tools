@@ -7,14 +7,18 @@ from image_tags import can_advance, find_release
 
 
 class RegistryStub:
-    def __init__(self, tags):
+    def __init__(self, tags, versions=None):
         self.tags = tags
+        self.versions = versions or {}
 
     def manifest(self, tag):
         return self.tags.get(tag)
 
     def revision(self, manifest):
         return manifest.body.decode() or None
+
+    def version(self, manifest):
+        return self.versions.get(manifest.digest)
 
     def tag(self, manifest, tag):
         self.tags[tag] = manifest
@@ -79,3 +83,10 @@ class ImageTagTests(unittest.TestCase):
             return_value=io.BytesIO(b'{"config": {"Labels": null}}'),
         ):
             self.assertIsNone(registry.revision(manifest))
+
+    def test_registry_reads_the_version_from_the_index_annotations(self):
+        registry = Registry("https://ghcr.io/v2/lipkau/app", "test-token")
+        manifest = Manifest(
+            b'{"annotations": {"net.lipkau.container-image.version": "v1.2.3"}}', "type"
+        )
+        self.assertEqual(registry.version(manifest), "v1.2.3")

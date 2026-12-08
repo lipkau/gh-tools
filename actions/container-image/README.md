@@ -53,6 +53,37 @@ jobs:
           latest: main
 ```
 
+## Version inside the image
+
+A versioned repository's release tags the image its default-branch build already pushed, so the
+tag doesn't exist yet while the image builds. To let the image report its version anyway, pass the
+`version` output of `release-check.yml`. That is the release the commit will get, or the latest
+release when nothing shipped has changed since:
+
+```yaml
+needs: [checks, release-check]
+steps:
+  - uses: lipkau/gh-tools/actions/container-image@<commit sha> # container-image/v2.2.0
+    with:
+      version: ${{ needs.release-check.outputs.version }}
+```
+
+The Dockerfile receives it as the `VERSION` build argument, such as `v1.2.3`. Pull requests have
+no version and get no `VERSION`, so give the argument a default. The image also records it in the
+`net.lipkau.container-image.version` label and annotation, and `release-container.yml` refuses to
+release an image recorded with a different version. That happens when a default-branch run checks
+its release before the previous run has tagged its own: rerun all jobs of the refused run. To
+make it rare, run CI on the default branch one run at a time:
+
+```yaml
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+```
+
+A newer pending run then replaces an older pending one. That is safe: the newer run's release
+includes every change since the last release tag.
+
 ## Test before pushing
 
 To test the image before anything is published, build it twice. The first call loads it into the
@@ -93,6 +124,7 @@ The pushed image has both.
 | `file`         | `<context>/Dockerfile`    | Dockerfile                                                   |
 | `target`       | last stage                | Build stage to export                                        |
 | `build-args`   |                           | Build arguments, one `NAME=value` per line                   |
+| `version`      |                           | Release the image is built for, such as `v1.2.3`             |
 | `checkout`     | `true`                    | `false` when the job already checked out the commit to build |
 | `fetch-depth`  | `1`                       | Commits to check out; `0` for the full history               |
 | `push`         | `auto`                    | `auto` pushes except for forks; `false` only builds          |

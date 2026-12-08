@@ -67,6 +67,38 @@ class VersionTests(unittest.TestCase):
         ):
             return release_plan(candidate, versions, ["app"], "main")
 
+    def check(self, labels, main="HEAD"):
+        """Run the default-branch check for HEAD and return the image version it reports."""
+        self.git("update-ref", "refs/remotes/origin/main", self.git("rev-parse", main))
+
+        def pr(sha, branch):
+            return {
+                "number": sha,
+                "labels": labels.get(sha, []),
+                "title": "fix: app",
+                "author": "owner",
+            }
+
+        with (
+            patch("release_policy.git", self.git),
+            patch(
+                "release_policy.is_ancestor",
+                side_effect=lambda base, rev: self.git("merge-base", base, rev) == base,
+            ),
+            patch("release_policy.merged_pull_request", side_effect=pr),
+            patch("release_policy.report"),
+        ):
+            return check(["app"], "main", None, "main")
+
+    def test_default_branch_check_reports_the_version_the_image_ships(self):
+        docs = self.commit("README.md", "docs")
+        self.assertEqual(self.check({}), "v1.2.3")
+        app = self.commit("app", "fix")
+        self.assertEqual(self.check({app: ["release:patch"]}), "v1.2.4")
+        self.git("tag", "v1.2.4")
+        self.git("checkout", "--quiet", docs)
+        self.assertEqual(self.check({}, main=app), "")
+
     def test_docs_do_not_release_and_a_patch_must_be_explicit(self):
         docs = self.commit("README.md", "docs")
         self.assertIsNone(self.decide(docs, {}))
@@ -303,3 +335,18 @@ class ReleaseCheckTests(unittest.TestCase):
                 main()
             self.assertEqual(output.read_text(), "invalid=true\n")
             self.assertIn("needs exactly one", report.call_args.args[0])
+
+    def test_default_branch_check_sets_version_output(self):
+        with TemporaryDirectory() as work:
+            output = Path(work) / "output"
+            env = {
+                "RELEASE_PATHS": "Dockerfile",
+                "DEFAULT_BRANCH": "main",
+                "GITHUB_OUTPUT": str(output),
+            }
+            with (
+                patch.dict(os.environ, env),
+                patch("release_policy.check", return_value="v1.2.4"),
+            ):
+                main()
+            self.assertEqual(output.read_text(), "version=v1.2.4\n")

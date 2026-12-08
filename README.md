@@ -63,6 +63,9 @@ Versioned image repositories call `release-check.yml` before their image job and
 list of paths affecting the shipped image. Pass its `paths` output and the image job's `digest`
 output to the release workflow so both jobs use the same path list. Include both jobs in
 `CI result`. Image publishing, releasing and cleanup use the same `ghcr-publish` job queue.
+To report the release version inside the image, pass the check's `version` output to the
+container-image action, as its [README](actions/container-image/README.md#version-inside-the-image)
+describes.
 
 Set up the labels with `scripts/setup-release-labels.sh OWNER/REPO` and add
 `github>lipkau/gh-tools//renovate/container-release` to the versioned repo's Renovate config.

@@ -68,3 +68,23 @@ class ReleaseRetryTests(unittest.TestCase):
                 self.assertEqual(registry.tags["1"], newer)
                 self.assertIn("--latest=false", publish_notes.call_args.args[0])
                 self.assertIn(f"digest={candidate.digest}", output.read_text())
+
+    def test_image_built_for_another_version_is_not_released(self):
+        revision = "a" * 40
+        candidate = Manifest(revision.encode(), "type")
+        registry = RegistryStub(
+            {candidate.digest: candidate}, versions={candidate.digest: "v1.0.0"}
+        )
+        with (
+            patch.dict(os.environ, {"DEFAULT_BRANCH": "main"}),
+            patch("release_container.git", return_value=revision) as git,
+            patch("release_container.is_ancestor", return_value=True),
+            patch("release_container.stable_tags", return_value=["v1.0.0"]),
+            patch("release_container.release_plan", return_value=ReleasePlan("v1.0.1")),
+            self.assertRaisesRegex(
+                ValueError, "built as v1.0.0, but this commit releases v1.0.1"
+            ),
+        ):
+            release("lipkau/app", registry, candidate.digest, ["Dockerfile"])
+        self.assertNotIn("tag", [call.args[0] for call in git.call_args_list])
+        self.assertEqual(registry.tags, {candidate.digest: candidate})
