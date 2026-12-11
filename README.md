@@ -111,6 +111,24 @@ The notifier posts or updates one bot comment for a rejected classification and 
 after a successful check. It uses GitHub's run and PR metadata, so its comment permission also
 works for fork PRs without downloading anything from the PR's run.
 
+## Stale "in progress" labels
+
+Agents claim an issue by labelling it `in progress` and remove the label once their pull request
+merges or closes. [`clear-stale-labels.yml`](.github/workflows/clear-stale-labels.yml) catches the
+ones they miss: once a day it removes `in progress` from closed issues and pull requests in every
+repository of the owner that the label bot app can reach. Run it by hand with `dry-run` to list what
+it would change.
+
+The runner's own token only reaches this repository, so the workflow acts as a GitHub App. One-time
+setup:
+
+1. Create a GitHub App on the owner's account with no webhook, repository permissions **Issues:
+   read and write**, **Pull requests: read and write** and **Metadata: read-only**, installable only
+   on this account.
+2. Install it on **All repositories**, so new repositories are covered too.
+3. In this repository's Actions settings, store the app's client ID as the variable
+   `LABEL_BOT_CLIENT_ID` and a private key as the secret `LABEL_BOT_PRIVATE_KEY`.
+
 ## 📖 Quick Start
 
 Each action is self-contained and can be used independently. Simply reference the action in your workflow:
