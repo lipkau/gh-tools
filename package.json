@@ -33,7 +33,7 @@
     "@biomejs/biome": "2.6.10",
     "@tsconfig/node26": "26.0.2",
     "@tsconfig/strictest": "2.0.9",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "@vercel/ncc": "0.45.0",
     "better-npm-audit": "4.2.2",
     "typescript": "7.0.2"
