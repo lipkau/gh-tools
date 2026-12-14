@@ -30,6 +30,12 @@
       "minimumReleaseAge": "0 days"
     },
     {
+      "description": "Renovate has no release date for a new digest of an image tag, even on Docker Hub, so it held these updates forever and they never merged on their own. A new digest is the same tag rebuilt by its maintainers, so propose it without the waiting period; version updates still wait",
+      "matchDatasources": ["docker"],
+      "matchUpdateTypes": ["digest"],
+      "minimumReleaseAge": "0 days"
+    },
+    {
       "description": "Merge minor, patch and digest updates once CI passes",
       "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
       "automerge": true
