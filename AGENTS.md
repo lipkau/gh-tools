@@ -31,4 +31,4 @@ Pushing a tag publishes, so ask first.
 
 ## Renovate preset
 
-After editing a shared preset, [validate it and test the release labels](CONTRIBUTING.md#test-the-renovate-presets).
+After editing a shared preset, [validate it and test the rules](CONTRIBUTING.md#test-the-renovate-presets).

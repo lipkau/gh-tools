@@ -116,22 +116,22 @@ The pushed image has both.
 
 ## Inputs
 
-| Input          | Default                   | Meaning                                                      |
-| -------------- | ------------------------- | ------------------------------------------------------------ |
-| `latest`       | `main`                    | `main` or `release`, which builds can advance `latest`       |
-| `image`        | `ghcr.io/<owner>/<repo>`  | Image name without a tag                                     |
-| `platforms`    | `linux/amd64,linux/arm64` | Platforms for default-branch and release builds              |
-| `pr-platforms` | `platforms`               | Platforms for pull requests, such as `linux/amd64` for speed |
-| `context`      | `.`                       | Build context                                                |
-| `file`         | `<context>/Dockerfile`    | Dockerfile                                                   |
-| `target`       | last stage                | Build stage to export                                        |
-| `build-args`   |                           | Build arguments, one `NAME=value` per line                   |
-| `version`      |                           | Release the image is built for, such as `v1.2.3`             |
-| `checkout`     | `true`                    | `false` when the job already checked out the commit to build |
-| `fetch-depth`  | `1`                       | Commits to check out; `0` for the full history               |
-| `push`         | `auto`                    | `auto` pushes except for forks; `false` only builds          |
-| `load`         | `false`                   | `true` loads the image into Docker instead of pushing it     |
-| `token`        | `github.token`            | Needs `packages: write`                                      |
+| Input          | Default                   | Meaning                                                                                 |
+| -------------- | ------------------------- | --------------------------------------------------------------------------------------- |
+| `latest`       | `main`                    | `main` or `release`, which builds can advance `latest`                                  |
+| `image`        | `ghcr.io/<owner>/<repo>`  | Image name without a tag                                                                |
+| `platforms`    | `linux/amd64,linux/arm64` | Platforms for default-branch and release builds                                         |
+| `pr-platforms` | `platforms`               | Platforms for pull requests and non-default branches, including pushes to `renovate/**` |
+| `context`      | `.`                       | Build context                                                                           |
+| `file`         | `<context>/Dockerfile`    | Dockerfile                                                                              |
+| `target`       | last stage                | Build stage to export                                                                   |
+| `build-args`   |                           | Build arguments, one `NAME=value` per line                                              |
+| `version`      |                           | Release the image is built for, such as `v1.2.3`                                        |
+| `checkout`     | `true`                    | `false` when the job already checked out the commit to build                            |
+| `fetch-depth`  | `1`                       | Commits to check out; `0` for the full history                                          |
+| `push`         | `auto`                    | `auto` pushes except for forks; `false` only builds                                     |
+| `load`         | `false`                   | `true` loads the image into Docker instead of pushing it                                |
+| `token`        | `github.token`            | Needs `packages: write`                                                                 |
 
 ## Outputs
 

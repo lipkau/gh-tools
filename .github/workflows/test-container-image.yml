@@ -27,6 +27,8 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
+      - run: bash actions/container-image/tests/plan.sh
+
       - uses: ./actions/container-image
         id: image
         with:

@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.3.0
+
+### Features
+
+- Apply `pr-platforms` to non-default branches, including Renovate pushes. Default branches and release tags still build every configured platform.
+
 ## v2.2.0
 
 ### Features

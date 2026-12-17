@@ -57,6 +57,12 @@ Extend the preset from a repository's `renovate.json`:
 { "extends": ["github>lipkau/gh-tools//renovate/default"] }
 ```
 
+Private repositories append `github>lipkau/gh-tools//renovate/weekly` after the default preset.
+Renovate batches routine updates each Monday (Europe/Berlin) to share a CI run. It leaves
+existing batches alone outside Monday. Lock file maintenance keeps its own Monday branch.
+Owner packages, GitHub vulnerability alerts and updates requiring review stay outside the batch.
+When a later repository rule disables automerge, set `groupName` to `null` there too.
+
 ## Automatic container releases
 
 Versioned image repositories call `release-check.yml` before their image job and
