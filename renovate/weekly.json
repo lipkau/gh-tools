@@ -1,0 +1,16 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Batch routine updates on Mondays in private repositories. Extend after the default preset so review decisions are already available.",
+  "packageRules": [
+    {
+      "matchPackageNames": ["!lipkau/**", "!ghcr.io/lipkau/**"],
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "matchJsonata": [
+        "automerge = true and $not(isVulnerabilityAlert = true)"
+      ],
+      "groupName": "weekly dependencies",
+      "schedule": ["* * * * 1"],
+      "updateNotScheduled": false
+    }
+  ]
+}

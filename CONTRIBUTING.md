@@ -46,7 +46,7 @@ the release and moves the repository-wide major version tag.
 
 ## Test the Renovate presets
 
-With Renovate installed on your PATH, validate the presets and run the release label cases
+With Renovate installed on your PATH, validate the presets and run the weekly grouping and release label cases
 from the repository root. The test loads the rule engine from the validator's npm installation.
 
 ```bash

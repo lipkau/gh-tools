@@ -63,3 +63,39 @@ for (const packageRules of [base, bundled]) {
     }
   }
 }
+
+const privateRules = [...rules('default'), ...rules('weekly')]
+for (const [update, grouped] of [
+  [{updateType: 'minor'}, true],
+  [{updateType: 'patch', currentVersion: '0.1.0'}, true],
+  [{updateType: 'digest', packageName: 'ghcr.io/example/image'}, true],
+  [{updateType: 'pin'}, true],
+  [{updateType: 'pinDigest'}, true],
+  [{updateType: 'minor', currentVersion: 'v0.1.0'}, false],
+  [{updateType: 'major'}, false],
+  [{updateType: 'patch', isVulnerabilityAlert: true}, false],
+  [{updateType: 'patch', packageName: 'lipkau/gh-tools'}, false],
+  [{updateType: 'digest', packageName: 'ghcr.io/lipkau/example'}, false]
+]) {
+  const result = await applyPackageRules({
+    packageRules: privateRules,
+    packageName: 'example',
+    currentVersion: '1.0.0',
+    ...update
+  })
+  const context = JSON.stringify(update)
+  assert.equal(
+    result.groupName,
+    grouped ? 'weekly dependencies' : undefined,
+    context
+  )
+  assert.deepEqual(
+    result.schedule,
+    grouped ? ['* * * * 1'] : undefined,
+    context
+  )
+  if (grouped) {
+    assert.equal(result.automerge, true, context)
+    assert.equal(result.updateNotScheduled, false, context)
+  }
+}
