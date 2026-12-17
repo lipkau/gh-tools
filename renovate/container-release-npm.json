@@ -1,0 +1,50 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Add to container-release when the image uses the full npm manifest and lockfile. The base preset already covers production and optional dependencies.",
+  "packageRules": [
+    {
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": [
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest",
+        "lockFileMaintenance"
+      ],
+      "addLabels": ["release:patch"],
+      "commitBody": "Release: patch",
+      "matchJsonata": [
+        "$not(depType in ['dependencies', 'optionalDependencies'])"
+      ]
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["minor"],
+      "matchCurrentVersion": "!/^v?0\\./",
+      "addLabels": ["release:patch"],
+      "commitBody": "Release: patch",
+      "matchJsonata": [
+        "$not(depType in ['dependencies', 'optionalDependencies'])"
+      ]
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["minor"],
+      "matchCurrentVersion": "/^v?0\\./",
+      "addLabels": ["release:review"],
+      "automerge": false,
+      "matchJsonata": [
+        "$not(depType in ['dependencies', 'optionalDependencies'])"
+      ]
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["major", "replacement", "rollback", "bump"],
+      "addLabels": ["release:review"],
+      "automerge": false,
+      "matchJsonata": [
+        "$not(depType in ['dependencies', 'optionalDependencies'])"
+      ]
+    }
+  ]
+}

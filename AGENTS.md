@@ -31,6 +31,4 @@ Pushing a tag publishes, so ask first.
 
 ## Renovate preset
 
-`renovate/default.json` is read by every repository's Renovate. Run
-`renovate-config-validator renovate/default.json renovate/container-release.json` after
-editing either shared preset.
+After editing a shared preset, [validate it and test the release labels](CONTRIBUTING.md#test-the-renovate-presets).

@@ -43,3 +43,13 @@ For behavior changes, add an entry to the action’s `CHANGELOG.md` and bump the
 for TypeScript actions. After merging, a maintainer pushes a tag of the form `<action>/vX.Y.Z`
 on `main`. This triggers the [release workflow](.github/workflows/release.yml), which publishes
 the release and moves the repository-wide major version tag.
+
+## Test the Renovate presets
+
+With Renovate installed on your PATH, validate the presets and run the release label cases
+from the repository root. The test loads the rule engine from the validator's npm installation.
+
+```bash
+renovate-config-validator renovate/*.json
+node scripts/test-renovate.mjs "$(command -v renovate-config-validator)"
+```

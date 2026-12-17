@@ -86,8 +86,24 @@ For a shipped change, apply exactly one compatibility label before merging:
 | `release:major` | Changes that require users to change an existing deployment or integration |
 
 The Renovate preset labels updates to shipped dependencies. Updates to development dependencies
-and lockfile maintenance get no release label by default. A repository that ships from a lockfile
-can set a rule for that lockfile. Changes limited to the Python `dev` extra, development dependency
+and lockfile maintenance get no release label by default.
+
+When both `package.json` and `package-lock.json` are shipped inputs, add
+[container-release-npm](renovate/container-release-npm.json) alongside the base release preset.
+This covers browser builds that bundle development dependencies and labels npm lockfile maintenance
+as `release:patch`. Leave it out when npm only runs tools such as Biome.
+
+```json
+{
+  "extends": [
+    "github>lipkau/gh-tools//renovate/default",
+    "github>lipkau/gh-tools//renovate/container-release",
+    "github>lipkau/gh-tools//renovate/container-release-npm"
+  ]
+}
+```
+
+Changes limited to the Python `dev` extra, development dependency
 groups, or known lint, type-check, and test settings in `pyproject.toml` do not count as shipped
 changes. A development group included by a shipped group counts as shipped, including through
 another group. Add a repository-specific Renovate rule if the preset excludes such a group.
