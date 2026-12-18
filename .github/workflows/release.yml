@@ -80,7 +80,7 @@ jobs:
             Or use the major version for auto-updates:
 
             ```yaml
-            uses: lipkau/gh-tools/actions/$@81e3b11e38e973d63c5dc879a149f5755ecfaa9b # v2
+            uses: lipkau/gh-tools/actions/$@c9afc6d38340d07c41303052c920804dde80b693 # v2
             ```
 
             ## 📁 Action Directory
