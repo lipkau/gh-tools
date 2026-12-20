@@ -35,7 +35,7 @@
     "@tsconfig/strictest": "2.0.9",
     "@types/node": "26.6.12",
     "@vercel/ncc": "0.45.1",
-    "better-npm-audit": "4.2.2",
+    "better-npm-audit": "4.2.3",
     "typescript": "7.0.2"
   },
   "workspaces": [
