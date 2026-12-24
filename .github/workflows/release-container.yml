@@ -11,6 +11,10 @@ on:
         description: Newline-delimited Git pathspecs for inputs to the shipped image
         type: string
         required: true
+      version-file:
+        description: The release check's `version-file` output
+        type: string
+        default: ""
     outputs:
       version:
         description: Released Git tag (empty if no release was needed)
@@ -62,4 +66,5 @@ jobs:
           IMAGE: ghcr.io/${{ github.repository }}
           DIGEST: ${{ inputs.digest }}
           RELEASE_PATHS: ${{ inputs.paths }}
+          RELEASE_VERSION_FILE: ${{ inputs.version-file }}
         run: python3 ../release-tools/scripts/release_container.py

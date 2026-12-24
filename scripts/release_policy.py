@@ -6,6 +6,7 @@ import re
 import subprocess
 import tomllib
 from dataclasses import dataclass
+from pathlib import Path
 from time import sleep
 
 from github_api import github
@@ -14,6 +15,7 @@ from image_tags import STABLE_VERSION
 LEVELS = ("patch", "minor", "major")
 RENOVATE = "renovate[bot]"
 BREAKING_TITLE = re.compile(r"^[A-Za-z][\w-]*(?:\([^)]+\))?!:")
+VERSION_LINE = re.compile(r"^version:.*$", re.MULTILINE)
 PR_FIELDS = "{number, title, labels: [.labels[].name], author: .user.login}"
 COMMIT_FIELDS = (
     "{author: .author.login, verified: .commit.verification.verified, "
@@ -102,15 +104,23 @@ def shipped_project(revision, path):
     return config
 
 
-def shipped_change(base, revision, paths):
+def without_version(revision, path):
+    return VERSION_LINE.sub("", git("show", f"{revision}:{path}"))
+
+
+def shipped_change(base, revision, paths, version_file=""):
     diff = ("diff", "--name-only", "--no-renames")
     changed = git(*diff, "-z", base, revision, "--", *paths).split("\0")
     for path in filter(None, changed):
-        if path.rsplit("/", 1)[-1] != "pyproject.toml":
+        if path == version_file:
+            shipped_content = without_version
+        elif path.rsplit("/", 1)[-1] == "pyproject.toml":
+            shipped_content = shipped_project
+        else:
             return True
         if git(*diff, "--diff-filter=AD", base, revision, "--", path):
             return True
-        if shipped_project(base, path) != shipped_project(revision, path):
+        if shipped_content(base, path) != shipped_content(revision, path):
             return True
     return False
 
@@ -277,7 +287,7 @@ class ReleasePlan:
         return "\n".join(f"{change}: {level}" for change, level in self.decisions)
 
 
-def release_plan(revision, versions, paths, branch):
+def release_plan(revision, versions, paths, branch, version_file=""):
     existing = stable_tags("--points-at", revision)
     if existing:
         return ReleasePlan(existing[0])
@@ -291,7 +301,7 @@ def release_plan(revision, versions, paths, branch):
     if not is_ancestor(base, revision):
         return None
     validate_paths(base, revision, paths)
-    if not shipped_change(base, revision, paths):
+    if not shipped_change(base, revision, paths, version_file):
         return None
 
     decisions = {}
@@ -299,7 +309,7 @@ def release_plan(revision, versions, paths, branch):
         "rev-list", "--reverse", "--first-parent", f"{base}..{revision}"
     ).splitlines()
     for sha in commits:
-        if shipped_change(f"{sha}^1", sha, paths):
+        if shipped_change(f"{sha}^1", sha, paths, version_file):
             change, level = merged_change(sha, branch)
             decisions[change] = level
 
@@ -320,7 +330,7 @@ def report(message):
             print(message, file=output)
 
 
-def check(paths, branch, number, ref=None):
+def check(paths, branch, number, ref=None, version_file=""):
     """Check the release classification; on the default branch, return the image's version.
 
     That is the release this commit will get, or else the newest release in its history when
@@ -330,7 +340,7 @@ def check(paths, branch, number, ref=None):
     if number or (ref and ref != branch):
         base = f"{revision}^1"
         validate_paths(base, revision, paths)
-        shipped = shipped_change(base, revision, paths)
+        shipped = shipped_change(base, revision, paths, version_file)
         if number:
             if level := classify(
                 pull_request(number, wait_for_label=shipped), branch, shipped=shipped
@@ -345,11 +355,11 @@ def check(paths, branch, number, ref=None):
     if not is_ancestor(revision, default):
         raise ValueError(f"{revision} is not on {branch}")
     versions = stable_tags("--merged", default)
-    if plan := release_plan(revision, versions, paths, branch):
+    if plan := release_plan(revision, versions, paths, branch, version_file):
         report(f"Release {plan.version}\n\n{plan.notes}")
         return plan.version
     released = stable_tags("--merged", revision)
-    if released and not shipped_change(released[0], revision, paths):
+    if released and not shipped_change(released[0], revision, paths, version_file):
         return released[0]
     return ""
 
@@ -361,6 +371,13 @@ def parse_paths(value):
     return paths
 
 
+def parse_version_file(path):
+    """The checked-out file whose `version:` line is written after a release, if any."""
+    if path and not VERSION_LINE.search(Path(path).read_text()):
+        raise ValueError(f"{path} has no top-level `version:` line.")
+    return path
+
+
 def main():
     number = os.environ.get("PR_NUMBER")
     output_path = os.environ.get("GITHUB_OUTPUT")
@@ -370,6 +387,7 @@ def main():
             os.environ["DEFAULT_BRANCH"],
             number,
             os.environ.get("REF_NAME"),
+            parse_version_file(os.environ.get("RELEASE_VERSION_FILE", "")),
         )
     except ClassificationError as error:
         if not number or not output_path:

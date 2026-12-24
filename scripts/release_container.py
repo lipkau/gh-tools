@@ -10,6 +10,7 @@ from release_policy import (
     git,
     is_ancestor,
     parse_paths,
+    parse_version_file,
     release_plan,
     report,
     stable_tags,
@@ -62,7 +63,7 @@ def publish_release(repo, version, newest):
         subprocess.run(command, check=True)
 
 
-def release(repo, registry, digest, paths):
+def release(repo, registry, digest, paths, version_file=""):
     git("fetch", "--tags", "origin")
     revision = git("rev-parse", "HEAD")
     branch = os.environ["DEFAULT_BRANCH"]
@@ -71,7 +72,7 @@ def release(repo, registry, digest, paths):
         raise ValueError(f"{revision} is not on the default branch")
 
     versions = stable_tags("--merged", default_branch)
-    plan = release_plan(revision, versions, paths, branch)
+    plan = release_plan(revision, versions, paths, branch, version_file)
     if plan is None:
         print("No changes to release.")
         return
@@ -115,6 +116,7 @@ def main():
         login(os.environ["IMAGE"], write=True),
         digest,
         parse_paths(os.environ["RELEASE_PATHS"]),
+        parse_version_file(os.environ.get("RELEASE_VERSION_FILE", "")),
     )
 
 

@@ -1,12 +1,19 @@
 # Changelog
 
-## v2.3.1
+## v2.4.1
 
 ### Fixes
 
 - The release check accepts Renovate's release label after someone updates the PR's branch from the default branch.
   The merge commit used to count as someone else's change, which blocked every later release until a maintainer set the label again
 - The rejection of a Renovate PR with other changes says to remove the label and add it again
+
+## v2.4.0
+
+### Features
+
+- `release-check.yml` and `release-container.yml` take a `version-file`: a YAML file, such as a Home Assistant app's `config.yaml`, whose `version:` line the repository updates after a release.
+  A change to only that line needs no release label and releases nothing
 
 ## v2.3.0
 

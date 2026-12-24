@@ -7,10 +7,19 @@ on:
         description: Newline-delimited Git pathspecs for inputs to the shipped image
         type: string
         required: true
+      version-file:
+        description: >-
+          A YAML file among `paths` whose top-level `version:` line the repository updates after a
+          release. A change to only that line ships nothing.
+        type: string
+        default: ""
     outputs:
       paths:
         description: Shipped image paths to pass to the release workflow
         value: ${{ jobs.check.outputs.paths }}
+      version-file:
+        description: The `version-file` input, to pass to the release workflow
+        value: ${{ jobs.check.outputs.version-file }}
       version:
         description: >-
           On the default branch, the release this commit will get, or else the newest release in
@@ -28,6 +37,7 @@ jobs:
       pull-requests: read
     outputs:
       paths: ${{ inputs.paths }}
+      version-file: ${{ inputs.version-file }}
       version: ${{ steps.labels.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,6 +72,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REF_NAME: ${{ github.ref_name }}
           RELEASE_PATHS: ${{ inputs.paths }}
+          RELEASE_VERSION_FILE: ${{ inputs.version-file }}
         run: python3 ../release-tools/scripts/release_policy.py
 
       - name: Reject malformed pull request

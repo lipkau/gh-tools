@@ -13,6 +13,7 @@ from release_policy import (
     classify,
     main,
     merged_pull_request,
+    parse_version_file,
     release_plan,
     renovate_commit,
     shipped_change,
@@ -169,6 +170,41 @@ class VersionTests(unittest.TestCase):
                     self.git("rev-parse", f"{before}^1"), before, ["pyproject.toml"]
                 )
             )
+
+    def test_only_the_version_line_of_the_version_file_ships_nothing(self):
+        manifest = 'version: "1.2.3"\nschema:\n  version: str\n'
+        added = self.commit("config.yaml", manifest)
+        bumped = self.commit("config.yaml", manifest.replace("1.2.3", "1.2.4"))
+        nested = self.commit("config.yaml", manifest.replace("str", "int"))
+        with patch("release_policy.git", self.git):
+            for case, base, revision, version_file, expected in (
+                ("version", added, bumped, "config.yaml", False),
+                ("version, not opted in", added, bumped, "", True),
+                ("nested version key", added, nested, "config.yaml", True),
+                ("new file", f"{added}^1", added, "config.yaml", True),
+            ):
+                with self.subTest(case):
+                    self.assertEqual(
+                        shipped_change(base, revision, ["config.yaml"], version_file),
+                        expected,
+                    )
+
+    def test_the_version_commit_after_a_release_plans_no_release(self):
+        self.commit("config.yaml", "version: 1.2.3\nboot: manual\n")
+        self.git("tag", "v1.2.4")
+        bump = self.commit("config.yaml", "version: 1.2.4\nboot: manual\n")
+        with (
+            patch("release_policy.git", self.git),
+            patch("release_policy.is_ancestor", return_value=True),
+        ):
+            self.assertIsNone(
+                release_plan(bump, ["v1.2.4"], ["config.yaml"], "main", "config.yaml")
+            )
+
+    def test_version_file_needs_a_version_line(self):
+        self.commit("config.yaml", "schema:\n  version: str\n")
+        with self.assertRaisesRegex(ValueError, "no top-level `version:` line"):
+            parse_version_file(self.repo / "config.yaml")
 
     def test_groups_included_by_shipped_groups_count_as_shipped(self):
         project = """[dependency-groups]
