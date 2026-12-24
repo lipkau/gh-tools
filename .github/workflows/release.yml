@@ -18,26 +18,32 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Parse tag
         id: parse
         env:
-          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          # Extract action name and version
-          ACTION_NAME=$(echo "$TAG" | cut -d'/' -f1)
-          VERSION=$(echo "$TAG" | cut -d'/' -f2)
+          if [[ ! $TAG =~ ^([a-z0-9-]+)/((v[0-9]+)\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "::error::'$TAG' is not a release tag such as container-image/v1.2.3"
+            exit 1
+          fi
+          action_name=${BASH_REMATCH[1]}
 
           {
             echo "tag=$TAG"
-            echo "action_name=$ACTION_NAME"
-            echo "version=$VERSION"
-            echo "action_path=actions/$ACTION_NAME"
+            echo "action_name=$action_name"
+            echo "version=${BASH_REMATCH[2]}"
+            echo "major=${BASH_REMATCH[3]}"
+            echo "action_path=actions/$action_name"
+            echo "usage=uses: $GITHUB_REPOSITORY/actions/$action_name"
           } >> "$GITHUB_OUTPUT"
+
+      # A manual run starts on a branch, so name the tag: the release describes the tagged commit.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ steps.parse.outputs.tag }}
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Verify action exists
         run: |
@@ -68,19 +74,21 @@ jobs:
         with:
           tag_name: ${{ steps.parse.outputs.tag }}
           name: "${{ steps.parse.outputs.action_name }} ${{ steps.release_notes.outputs.title }}"
+          # Renovate treats every line starting with `uses:` as a dependency, even in this text, and
+          # rewrites it. So the usage lines come from the parse step.
           body: |
             ${{ steps.release_notes.outputs.body }}
 
             ## 📦 Usage
 
             ```yaml
-            uses: lipkau/gh-tools/actions/${{ steps.parse.outputs.action_name }}@${{ steps.parse.outputs.tag }}
+            ${{ steps.parse.outputs.usage }}@${{ steps.parse.outputs.tag }}
             ```
 
             Or use the major version for auto-updates:
 
             ```yaml
-            uses: lipkau/gh-tools/actions/$@c9afc6d38340d07c41303052c920804dde80b693 # v2
+            ${{ steps.parse.outputs.usage }}@${{ steps.parse.outputs.major }}
             ```
 
             ## 📁 Action Directory
@@ -90,33 +98,15 @@ jobs:
           prerelease: false
 
       - name: Update major version tag
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
-        with:
-          script: |
-            const { owner, repo } = context.repo;
-            const version = '${{ steps.parse.outputs.version }}';
-            const majorVersion = version.split('.')[0];
-
-            console.log(`Creating/updating major version tag: ${majorVersion}`);
-
-            try {
-              // Try to delete existing tag first
-              await github.rest.git.deleteRef({
-                owner,
-                repo,
-                ref: `tags/${majorVersion}`
-              });
-              console.log(`Deleted existing tag: ${majorVersion}`);
-            } catch (error) {
-              console.log(`Tag ${majorVersion} doesn't exist yet, creating new one`);
-            }
-
-            // Create new tag
-            await github.rest.git.createRef({
-              owner,
-              repo,
-              ref: `refs/tags/${majorVersion}`,
-              sha: context.sha
-            });
-
-            console.log(`Successfully created/updated tag: ${majorVersion}`);
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MAJOR: ${{ steps.parse.outputs.major }}
+        run: |
+          commit=$(git rev-parse HEAD)
+          if ! git show-ref --verify --quiet "refs/tags/$MAJOR"; then
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$MAJOR" -f sha="$commit"
+          elif git merge-base --is-ancestor "$commit" "refs/tags/$MAJOR"; then
+            echo "$MAJOR already contains $commit, so it stays where it is"
+          else
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/$MAJOR" -f sha="$commit" -F force=true
+          fi
