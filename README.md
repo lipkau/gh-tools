@@ -114,6 +114,10 @@ groups, or known lint, type-check, and test settings in `pyproject.toml` do not 
 changes. A development group included by a shipped group counts as shipped, including through
 another group. Add a repository-specific Renovate rule if the preset excludes such a group.
 
+Some repositories must commit the released version, such as a Home Assistant app, whose `config.yaml` names the image tag to pull.
+Pass that file to the check as `version-file`, and pass the check's `version-file` output to the release workflow.
+A change to only its top-level `version:` line then counts as no shipped change, so the repository can write the version to the default branch once the image is published.
+
 The check runs on PRs, on `renovate/**` branches, and again on the default branch before the image
 can publish. On a Renovate branch it fails a shipped update without a release trailer, so Renovate
 opens a PR for it instead of merging it. Release creation rechecks the labels and records the

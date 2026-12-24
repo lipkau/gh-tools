@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.4.0
+
+### Features
+
+- `release-check.yml` and `release-container.yml` take a `version-file`: a YAML file, such as a Home Assistant app's `config.yaml`, whose `version:` line the repository updates after a release.
+  A change to only that line needs no release label and releases nothing
+
 ## v2.3.0
 
 ### Features
