@@ -1,12 +1,14 @@
 import os
 import unittest
+from contextlib import chdir
 from pathlib import Path
+from subprocess import check_output
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from ghcr import Manifest
 from release_container import release
-from release_policy import ReleasePlan
+from release_policy import ReleasePlan, check
 from test_image_tags import RegistryStub
 
 
@@ -84,6 +86,7 @@ class ReleaseRetryTests(unittest.TestCase):
             patch("release_container.subprocess.run") as publish_notes,
             patch("release_container.is_ancestor", return_value=True),
             patch("release_container.stable_tags", return_value=["v1.0.0"]),
+            patch("release_container.shipped_change", return_value=False),
             patch("release_container.release_plan", return_value=ReleasePlan("v1.0.1")),
             self.assertRaisesRegex(
                 ValueError, "built as v1.0.0, but this commit releases v1.0.1"
@@ -93,3 +96,104 @@ class ReleaseRetryTests(unittest.TestCase):
         self.assertNotIn("tag", [call.args[0] for call in git.call_args_list])
         self.assertEqual(registry.tags, {candidate.digest: candidate})
         publish_notes.assert_not_called()
+
+
+class CloseMergeTests(unittest.TestCase):
+    """Default-branch runs whose commits merged before the first of them released."""
+
+    def setUp(self):
+        work = TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        origin = f"{work.name}/origin"
+        check_output(["git", "init", "--quiet", "--bare", origin])
+        check_output(["git", "clone", "--quiet", origin, f"{work.name}/project"])
+        self.enterContext(chdir(f"{work.name}/project"))
+        self.git("config", "user.name", "test")
+        self.git("config", "user.email", "test@example.com")
+        self.git("config", "tag.gpgSign", "false")
+        self.git("config", "commit.gpgSign", "false")
+        self.git("checkout", "--quiet", "-b", "main")
+        self.levels = {}
+        self.merge("app", "original")
+        self.git("tag", "v1.0.0")
+        self.git("push", "--quiet", "--tags", "origin")
+        self.registry = RegistryStub({})
+
+        self.enterContext(
+            patch.dict(
+                os.environ, {"DEFAULT_BRANCH": "main", "GITHUB_OUTPUT": os.devnull}
+            )
+        )
+        self.enterContext(
+            patch(
+                "release_policy.merged_pull_request",
+                side_effect=lambda sha, _: {
+                    "number": sha,
+                    "labels": [f"release:{self.levels[sha]}"],
+                    "title": "fix: app",
+                    "author": "owner",
+                },
+            )
+        )
+        self.enterContext(patch("release_container.report"))
+        self.enterContext(patch("release_policy.report"))
+        self.published = self.enterContext(patch("release_container.publish_release"))
+
+    def git(self, *args):
+        return check_output(["git", *args], text=True).strip()
+
+    def merge(self, path, text, level="patch"):
+        Path(path).write_text(text)
+        self.git("add", path)
+        self.git("commit", "--quiet", "-m", text)
+        self.git("push", "--quiet", "origin", "main")
+        sha = self.git("rev-parse", "HEAD")
+        self.levels[sha] = level
+        return sha
+
+    def build(self, sha):
+        """Check the commit and publish its image, as the jobs before the release do."""
+        self.git("checkout", "--quiet", sha)
+        version = check(["app"], "main", None, "main")
+        image = Manifest(sha.encode(), "type")
+        self.registry.tags[image.digest] = image
+        self.registry.versions[image.digest] = version
+        self.git("checkout", "--quiet", "main")
+        return image
+
+    def release(self, sha, image):
+        self.git("checkout", "--quiet", sha)
+        release("lipkau/app", self.registry, image.digest, ["app"])
+        self.git("checkout", "--quiet", "main")
+
+    def released(self):
+        return [call.args[1] for call in self.published.call_args_list]
+
+    def test_the_newest_shipped_change_releases_for_the_older_ones(self):
+        older = self.merge("app", "feature", "minor")
+        older_image = self.build(older)
+        newer = self.merge("app", "fix")
+        newer_image = self.build(newer)
+
+        self.release(older, older_image)
+        self.assertEqual(self.released(), [])
+        self.release(newer, newer_image)
+        self.assertEqual(self.released(), ["v1.1.0"])
+        self.assertEqual(self.git("rev-parse", "v1.1.0^{commit}"), newer)
+        self.assertEqual(self.registry.tags["1.1.0"], newer_image)
+
+    def test_a_newer_change_that_ships_nothing_leaves_the_release_alone(self):
+        app = self.merge("app", "fix")
+        image = self.build(app)
+        self.merge("README.md", "docs")
+        self.release(app, image)
+        self.assertEqual(self.git("rev-parse", "v1.0.1^{commit}"), app)
+
+    def test_a_tagged_release_is_finished_after_newer_changes(self):
+        app = self.merge("app", "fix")
+        image = self.build(app)
+        self.git("tag", "v1.0.1")
+        self.merge("app", "another fix")
+        self.release(app, image)
+        self.assertEqual(self.released(), ["v1.0.1"])
+        self.assertEqual(self.registry.tags["1.0.1"], image)

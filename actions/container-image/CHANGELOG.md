@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.4.1
+
+### Fixes
+
+- Shipped changes that merge close together no longer fail the newer run's release with "was built as".
+  An older run now leaves the release to the newest shipped change, whose release covers them all.
+  Repositories no longer need to run default-branch CI one run at a time
+
 ## v2.4.0
 
 ### Features
