@@ -1,5 +1,7 @@
+import json
 import os
 import unittest
+from contextlib import chdir
 from pathlib import Path
 from subprocess import check_output
 from tempfile import TemporaryDirectory
@@ -223,36 +225,28 @@ class ClassificationTests(unittest.TestCase):
                 self.subTest(labels=labels),
                 self.assertRaisesRegex(ValueError, "exactly one"),
             ):
-                classify(self.pr(labels))
+                classify(self.pr(labels), "main")
 
     def test_unshipped_pr_allows_dependency_labels(self):
         self.assertIsNone(
-            classify(self.pr(["release:patch", "release:review"]), shipped=False)
+            classify(
+                self.pr(["release:patch", "release:review"]), "main", shipped=False
+            )
         )
         with self.assertRaisesRegex(ValueError, "no shipped inputs"):
-            classify(self.pr(["release:minor"]), shipped=False)
+            classify(self.pr(["release:minor"]), "main", shipped=False)
 
     def test_breaking_title_requires_major(self):
         with self.assertRaisesRegex(ValueError, "needs release:major"):
-            classify(self.pr(["release:patch"], title="fix(api)!: remove an option"))
+            classify(
+                self.pr(["release:patch"], title="fix(api)!: remove an option"), "main"
+            )
         self.assertEqual(
-            classify(self.pr(["release:major"], title="fix(api)!: remove an option")),
+            classify(
+                self.pr(["release:major"], title="fix(api)!: remove an option"), "main"
+            ),
             "major",
         )
-
-    def test_modified_renovate_pr_needs_a_maintainer_to_set_the_label(self):
-        pr = self.pr(["release:patch"], author="renovate[bot]")
-        with patch("release_policy.github", return_value="renovate[bot]"):
-            self.assertEqual(classify(pr), "patch")
-        with (
-            patch("release_policy.github", side_effect=["renovate[bot]\nowner", "Bot"]),
-            self.assertRaisesRegex(ValueError, "maintainer"),
-        ):
-            classify(pr)
-        with patch(
-            "release_policy.github", side_effect=["renovate[bot]\nowner", "Bot\nUser"]
-        ):
-            self.assertEqual(classify(pr), "patch")
 
     def test_main_matches_only_a_pr_merged_as_the_commit(self):
         with patch("release_policy.github", return_value="") as request:
@@ -293,6 +287,104 @@ class ClassificationTests(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "needs `Release: major`"),
         ):
             renovate_commit("abc123", "main")
+
+
+class RenovatePullRequestTests(unittest.TestCase):
+    """Classify a squash-merged Renovate PR from a clone that lacks the PR's own commits."""
+
+    def setUp(self):
+        work = TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.origin = Path(work.name, "origin")
+        self.clone = Path(work.name, "clone")
+        self.git("init", "--quiet", "--initial-branch=main", str(self.origin), cwd=".")
+        self.commit("lines", "1\n2\n3\n4\n5\n")
+        self.git("checkout", "--quiet", "-b", "renovate")
+        self.commits = [("renovate[bot]", self.commit("lines", "1\n2\n3\n4\nfive\n"))]
+        self.git("checkout", "--quiet", "main")
+
+    def git(self, *args, cwd=None):
+        identity = ("-c", "user.name=test", "-c", "user.email=test@example.com")
+        return check_output(
+            ["git", *identity, "-c", "commit.gpgSign=false", *args],
+            cwd=cwd or self.origin,
+            text=True,
+        ).strip()
+
+    def commit(self, path, text):
+        (self.origin / path).write_text(text)
+        self.git("add", path)
+        self.git("commit", "--quiet", "-m", path)
+        return self.git("rev-parse", "HEAD")
+
+    def merge_into_renovate(self, source, edit=None):
+        self.git("checkout", "--quiet", "renovate")
+        self.git("merge", "--quiet", "--no-ff", "-m", "merge", source)
+        if edit:
+            (self.origin / "lines").write_text(edit)
+            self.git("commit", "--quiet", "--all", "--amend", "--no-edit")
+        self.commits.append(("owner", self.git("rev-parse", "HEAD")))
+
+    def classify(self, *labeled_by):
+        self.git("update-ref", "refs/pull/7/head", "renovate")
+        self.git("checkout", "--quiet", "main")
+        self.git("branch", "--quiet", "-D", "renovate")
+        self.git("clone", "--quiet", str(self.origin), str(self.clone), cwd=".")
+        commits = "\n".join(
+            json.dumps(
+                {
+                    "sha": sha,
+                    "author": author,
+                    "parents": len(self.git("rev-parse", f"{sha}^@").splitlines()),
+                }
+            )
+            for author, sha in self.commits
+        )
+        pr = {
+            "number": 7,
+            "title": "chore(deps): update app",
+            "labels": ["release:patch"],
+            "author": "renovate[bot]",
+        }
+        with (
+            chdir(self.clone),
+            patch(
+                "release_policy.github", side_effect=[commits, "\n".join(labeled_by)]
+            ),
+        ):
+            return classify(pr, "main")
+
+    def test_renovates_own_commits_keep_its_label(self):
+        self.assertEqual(self.classify("Bot"), "patch")
+
+    def test_updating_the_branch_from_main_keeps_renovates_label(self):
+        self.commit("lines", "one\n2\n3\n4\n5\n")
+        self.merge_into_renovate("main")
+        self.assertEqual(self.classify("Bot"), "patch")
+
+    def test_a_merge_changed_by_hand_needs_a_maintainer(self):
+        self.commit("lines", "one\n2\n3\n4\n5\n")
+        self.merge_into_renovate("main", edit="one\n2\nby hand\n4\nfive\n")
+        with self.assertRaisesRegex(ValueError, "remove release:patch and add it"):
+            self.classify("Bot")
+
+    def test_merging_another_branch_needs_a_maintainer(self):
+        self.git("checkout", "--quiet", "-b", "feature")
+        self.commit("feature", "unreviewed")
+        self.merge_into_renovate("feature")
+        with self.assertRaisesRegex(ValueError, "maintainer"):
+            self.classify("Bot")
+
+    def test_a_commit_by_someone_else_needs_a_maintainer_to_set_the_label(self):
+        self.git("checkout", "--quiet", "renovate")
+        self.commits.append(("owner", self.commit("app", "extra")))
+        with self.assertRaisesRegex(ValueError, "maintainer"):
+            self.classify("Bot")
+
+    def test_a_maintainers_label_covers_changes_by_someone_else(self):
+        self.git("checkout", "--quiet", "renovate")
+        self.commits.append(("owner", self.commit("app", "extra")))
+        self.assertEqual(self.classify("Bot", "User"), "patch")
 
 
 class ReleaseCheckTests(unittest.TestCase):

@@ -94,6 +94,10 @@ For a shipped change, apply exactly one compatibility label before merging:
 The Renovate preset labels updates to shipped dependencies. Updates to development dependencies
 and lockfile maintenance get no release label by default.
 
+Renovate's label counts only while the PR holds nothing but Renovate's changes.
+Updating the branch from the default branch keeps it valid, as long as Git merged without help.
+After any other commit, review the PR, then remove the label and add it again yourself.
+
 When both `package.json` and `package-lock.json` are shipped inputs, add
 [container-release-npm](renovate/container-release-npm.json) alongside the base release preset.
 This covers browser builds that bundle development dependencies and labels npm lockfile maintenance
