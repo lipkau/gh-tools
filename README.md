@@ -139,7 +139,7 @@ works for fork PRs without downloading anything from the PR's run.
 Each action is self-contained and can be used independently. Simply reference the action in your workflow:
 
 ```yaml
-uses: lipkau/gh-tools/actions/{action-name}@v1
+uses: lipkau/gh-tools/actions/{action-name}@<commit sha> # {action-name}/vX.Y.Z
 ```
 
 For detailed usage instructions, configuration options, and examples,

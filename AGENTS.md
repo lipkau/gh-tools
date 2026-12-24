@@ -16,7 +16,7 @@ For Python changes, install `requirements-dev.txt` in a virtual environment and 
 
 - TypeScript actions (`changelog-to-release`, `ghcr-cleanup`): sources in `src/`, compiled by
   `tsc` into `lib/` and bundled into `dist/` with ncc. ncc gets plain JavaScript because its
-  TypeScript loader cannot drive TypeScript 7. Keep decisions in pure functions with tests; `ghcr-cleanup/src/plan.ts` is the
+  TypeScript loader cannot drive the TypeScript that `package.json` pins. Keep decisions in pure functions with tests; `ghcr-cleanup/src/plan.ts` is the
   pattern.
 - Composite actions (`container-image`): define the steps in `action.yml` and keep release
   decisions in the tested scripts they call. Pin every `uses:` by commit SHA.

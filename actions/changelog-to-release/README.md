@@ -83,20 +83,12 @@ The configuration uses three fields:
 
 ## Usage
 
-### Pinned Version (Recommended for Production)
+Pin the commit of a `changelog-to-release/vX.Y.Z` release tag, with the tag as a comment.
+[CHANGELOG.md](CHANGELOG.md) lists the releases.
 
 ```yaml
-uses: lipkau/gh-tools/actions/changelog-to-release@changelog-to-release/v1.1.0
+uses: lipkau/gh-tools/actions/changelog-to-release@<commit sha> # changelog-to-release/vX.Y.Z
 ```
-
-### Major Version (Auto-updates)
-
-```yaml
-uses: lipkau/gh-tools/actions/changelog-to-release@v1
-```
-
-The major version tag (`@v1`) automatically points to the latest v1.x.x release,
-while specific tags (`@changelog-to-release/v1.1.0`) pin to exact versions.
 
 ## Example
 
@@ -107,7 +99,7 @@ while specific tags (`@changelog-to-release/v1.1.0`) pin to exact versions.
 
 ## v1.0.0 - First Release
 
-First release of the action available at `lipkau/gh-tools/actions/changelog-to-release@v1`.
+First release of the action.
 
 ### Features
 
@@ -131,19 +123,19 @@ jobs:
   Release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@<commit sha> # vX.Y.Z
         with:
           fetch-depth: 0
       - name: Get Tag Name
         id: tagName
-        uses: olegtarasov/get-tag@v2.1.1
+        uses: olegtarasov/get-tag@<commit sha> # vX.Y.Z
       - name: Build Release
         id: release
-        uses: lipkau/gh-tools/actions/changelog-to-release@changelog-to-release/v1.1.0
+        uses: lipkau/gh-tools/actions/changelog-to-release@<commit sha> # changelog-to-release/vX.Y.Z
         with:
           version-name: ${{ steps.tagName.outputs.tag }}
       - name: Create Release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@<commit sha> # vX.Y.Z
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           tag_name: ${{ steps.tagName.outputs.tag }}
