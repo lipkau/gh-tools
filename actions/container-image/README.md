@@ -47,8 +47,8 @@ jobs:
       contents: read
       packages: write
     steps:
-      # Pin the commit of a release tag such as container-image/v2.0.0.
-      - uses: lipkau/gh-tools/actions/container-image@<commit sha> # container-image/v2.0.0
+      # Pin the commit of a container-image/vX.Y.Z release tag; CHANGELOG.md lists them.
+      - uses: lipkau/gh-tools/actions/container-image@<commit sha> # container-image/vX.Y.Z
         with:
           latest: main
 ```
@@ -57,13 +57,13 @@ jobs:
 
 A versioned repository's release tags the image its default-branch build already pushed, so the
 tag doesn't exist yet while the image builds. To let the image report its version anyway, pass the
-`version` output of `release-check.yml`. That is the release the commit will get, or else the
-newest release in its history when nothing shipped has changed since:
+`version` output of `release-check.yml` (container-image v2.2.0 or later). That is the release the
+commit will get, or else the newest release in its history when nothing shipped has changed since:
 
 ```yaml
 needs: [checks, release-check]
 steps:
-  - uses: lipkau/gh-tools/actions/container-image@<commit sha> # container-image/v2.2.0
+  - uses: lipkau/gh-tools/actions/container-image@<commit sha> # container-image/vX.Y.Z
     with:
       version: ${{ needs.release-check.outputs.version }}
 ```
@@ -94,18 +94,18 @@ the first build's cache. Both calls need the same single platform, because Docke
 
 ```yaml
 steps:
-  - uses: actions/checkout@<commit sha> # v7.0.1
+  - uses: actions/checkout@<commit sha> # vX.Y.Z
     with:
       ref: ${{ github.event.pull_request.head.sha || github.sha }}
       persist-credentials: false
-  - uses: lipkau/gh-tools/actions/container-image@<commit sha> # container-image/v2.0.0
+  - uses: lipkau/gh-tools/actions/container-image@<commit sha> # container-image/vX.Y.Z
     id: test-image
     with:
       checkout: "false"
       load: "true"
       platforms: linux/amd64
   - run: tests/smoke.sh "${{ steps.test-image.outputs.ref }}"
-  - uses: lipkau/gh-tools/actions/container-image@<commit sha> # container-image/v2.0.0
+  - uses: lipkau/gh-tools/actions/container-image@<commit sha> # container-image/vX.Y.Z
     with:
       checkout: "false"
       platforms: linux/amd64
