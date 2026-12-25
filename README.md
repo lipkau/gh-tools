@@ -134,9 +134,10 @@ publishes that explicit version.
 
 Run the release check before lint, tests and image builds. For PR feedback, use a small
 `workflow_run` caller that listens for completion of `.github/workflows/ci.yml` and calls `release-feedback.yml`.
-The notifier posts or updates one bot comment for a rejected classification and removes it
-after a successful check. It uses GitHub's run and PR metadata, so its comment permission also
-works for fork PRs without downloading anything from the PR's run.
+The notifier posts or updates one bot comment with the reason for a rejected classification and removes it after a successful check.
+When a merged PR blocks releases on the default branch, it comments on that PR, once however many runs fail, and the comment stays.
+Don't filter the caller by branch or event, or it misses those runs.
+It reads only GitHub's metadata and the check's log, so its comment permission also works for fork PRs without running anything from them.
 
 ## 📖 Quick Start
 

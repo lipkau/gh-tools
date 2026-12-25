@@ -351,9 +351,11 @@ def main():
             parse_version_file(os.environ.get("RELEASE_VERSION_FILE", "")),
         )
     except ClassificationError as error:
-        if not number or not output_path:
+        if not output_path:
             raise
         report(str(error))
+        # Shown on the run's page, and read from the log by release_feedback.py.
+        print(f"::error title=Release check::{str(error).replace('%', '%25')}")
         with open(output_path, "a") as output:
             print("invalid=true", file=output)
         return

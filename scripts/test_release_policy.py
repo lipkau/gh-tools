@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from release_policy import (
+    ClassificationError,
     ReleasePlan,
     check,
     classify,
@@ -375,6 +376,27 @@ class ReleaseCheckTests(unittest.TestCase):
                 main()
             self.assertEqual(output.read_text(), "invalid=true\n")
             self.assertIn("needs exactly one", report.call_args.args[0])
+
+    def test_blocked_default_branch_shows_the_reason(self):
+        with TemporaryDirectory() as work:
+            output = Path(work) / "output"
+            env = {
+                "RELEASE_PATHS": "Dockerfile",
+                "DEFAULT_BRANCH": "main",
+                "GITHUB_OUTPUT": str(output),
+                "GITHUB_STEP_SUMMARY": "",
+            }
+            error = ClassificationError("PR #33 is 100% wrong.")
+            with (
+                patch.dict(os.environ, env),
+                patch("release_policy.check", side_effect=error),
+                patch("builtins.print", wraps=print) as printed,
+            ):
+                main()
+            self.assertEqual(output.read_text(), "invalid=true\n")
+            printed.assert_any_call(
+                "::error title=Release check::PR #33 is 100%25 wrong."
+            )
 
     def test_default_branch_check_sets_version_output(self):
         with TemporaryDirectory() as work:

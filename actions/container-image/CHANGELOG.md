@@ -1,5 +1,14 @@
 # Changelog
 
+## v2.4.1
+
+### Fixes
+
+- The release feedback comment gives the reason a PR's classification was rejected, instead of general advice about labels
+- A merged PR whose classification blocks every later release gets a comment with the reason.
+  Only the failed runs on the default branch showed it before
+- The release check shows the reason on the run's page
+
 ## v2.4.0
 
 ### Features
