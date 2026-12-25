@@ -129,7 +129,8 @@ def release_labels(pr):
     return [label for label in pr["labels"] if label.startswith("release:")]
 
 
-def classify(pr, *, shipped=True):
+def classify(pr, base, *, shipped=True):
+    """The release level of a PR; base is the default branch without the PR's changes."""
     labels = release_labels(pr)
     number = pr["number"]
     if not shipped:
@@ -153,15 +154,54 @@ def classify(pr, *, shipped=True):
             f"PR #{number} has a breaking-change title and needs release:major."
         )
     if pr["author"] == RENOVATE:
-        verify_renovate_label(number, label)
+        verify_renovate_label(number, label, base)
     return level
 
 
-def verify_renovate_label(number, label):
-    authors = github(
-        f"pulls/{number}/commits", '.[] | .author.login // "unknown"', paginate=True
-    ).splitlines()
-    if authors and all(author == RENOVATE for author in authors):
+def only_merges_base(sha, base):
+    """Whether sha is exactly what Git makes of merging base in, with nothing changed by hand."""
+    parents = git("rev-parse", f"{sha}^@").splitlines()
+    if len(parents) != 2 or not is_ancestor(parents[1], base):
+        return False
+    merge = subprocess.run(
+        ["git", "merge-tree", "--write-tree", *parents],
+        stdout=subprocess.PIPE,
+        text=True,
+        check=False,
+    )
+    return merge.returncode == 0 and merge.stdout.strip() == git(
+        "rev-parse", f"{sha}^{{tree}}"
+    )
+
+
+def only_renovate_changes(number, base):
+    commits = [
+        json.loads(line)
+        for line in github(
+            f"pulls/{number}/commits",
+            ".[] | {sha, author: .author.login, parents: (.parents | length)}",
+            paginate=True,
+        ).splitlines()
+    ]
+    others = [commit for commit in commits if commit["author"] != RENOVATE]
+    if not commits or any(commit["parents"] != 2 for commit in others):
+        return False
+    if others:
+        # A squash merge leaves the PR's commits out of the default branch. The release check's
+        # checkout keeps no credentials, so a private repository needs gh's.
+        git(
+            "-c",
+            "credential.helper=!gh auth git-credential",
+            "fetch",
+            "--quiet",
+            "origin",
+            f"refs/pull/{number}/head",
+        )
+    return all(only_merges_base(commit["sha"], base) for commit in others)
+
+
+def verify_renovate_label(number, label, base):
+    if only_renovate_changes(number, base):
         return
 
     actors = github(
@@ -172,7 +212,7 @@ def verify_renovate_label(number, label):
     if not actors or actors[-1] != "User":
         raise ClassificationError(
             f"PR #{number} has changes from someone other than Renovate. "
-            f"Review its compatibility and have a maintainer apply the release label."
+            f"Review its compatibility, then have a maintainer remove {label} and add it again."
         )
 
 
@@ -234,7 +274,7 @@ def renovate_commit(sha, branch):
 def merged_change(sha, branch):
     """(what merged sha, its release level): the PR, or else Renovate's own commit."""
     if pr := merged_pull_request(sha, branch):
-        return f"PR #{pr['number']}", classify(pr)
+        return f"PR #{pr['number']}", classify(pr, f"{sha}^1")
     return f"Commit {sha[:12]}", renovate_commit(sha, branch)
 
 
@@ -304,7 +344,7 @@ def check(paths, branch, number, ref=None, version_file=""):
         shipped = shipped_change(base, revision, paths, version_file)
         if number:
             if level := classify(
-                pull_request(number, wait_for_label=shipped), shipped=shipped
+                pull_request(number, wait_for_label=shipped), base, shipped=shipped
             ):
                 report(f"PR #{number}: {level}")
         elif shipped:
