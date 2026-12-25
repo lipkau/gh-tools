@@ -12,7 +12,6 @@ on:
 
 permissions:
   contents: write
-  actions: write
 
 jobs:
   release:
@@ -50,14 +49,8 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
-
-      - run: npm install
-
-      - run: npm run build
-
+      # This runs the committed dist/, which CI has checked against its sources. Don't build it here:
+      # npm's packages would run in a job that can move the tags other repositories follow.
       - uses: ./actions/changelog-to-release
         id: release_notes
         with:
