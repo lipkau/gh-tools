@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {readFileSync, realpathSync} from 'node:fs'
+import {readdirSync, readFileSync, realpathSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
 
 // Exercise the same Renovate installation used to validate the presets.
@@ -7,6 +7,10 @@ const validator = pathToFileURL(realpathSync(process.argv[2]))
 const {applyPackageRules} = await import(
   new URL('./util/package-rules/index.js', validator)
 )
+const {extractPackageFile} = await import(
+  new URL('./modules/manager/github-actions/index.js', validator)
+)
+const {GlobalConfig} = await import(new URL('./config/global.js', validator))
 
 function rules(name) {
   return JSON.parse(readFileSync(`renovate/${name}.json`, 'utf8')).packageRules
@@ -98,4 +102,17 @@ for (const [update, grouped] of [
     assert.equal(result.automerge, true, context)
     assert.equal(result.updateNotScheduled, false, context)
   }
+}
+
+// Renovate reads any line starting with `uses:`, even in a workflow's text, and drops the
+// expressions in it when it writes an update.
+GlobalConfig.set({localDir: process.cwd()})
+const workflows = '.github/workflows'
+for (const file of readdirSync(workflows)) {
+  const path = `${workflows}/${file}`
+  const found = await extractPackageFile(readFileSync(path, 'utf8'), path)
+  const templated = (found?.deps ?? [])
+    .map(dep => dep.replaceString ?? '')
+    .filter(text => text.includes('$'))
+  assert.deepEqual(templated, [], path)
 }

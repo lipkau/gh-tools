@@ -44,10 +44,14 @@ for TypeScript actions. After merging, a maintainer pushes a tag of the form `<a
 on `main`. This triggers the [release workflow](.github/workflows/release.yml), which publishes
 the release and moves the repository-wide major version tag.
 
+To repeat a failed release, run that workflow by hand and enter the tag.
+It releases the tagged commit, whichever branch you start it from, and never moves the major version tag back to an older commit.
+
 ## Test the Renovate presets
 
-With Renovate installed on your PATH, validate the presets and run the weekly grouping and release label cases
-from the repository root. The test loads the rule engine from the validator's npm installation.
+With Renovate installed on your PATH, validate the presets and run the rule cases from the repository root.
+The test also checks that Renovate finds no dependency in a workflow's text, such as a release notes template.
+It loads Renovate from the validator's npm installation.
 
 ```bash
 renovate-config-validator renovate/*.json
