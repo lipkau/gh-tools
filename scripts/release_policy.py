@@ -129,7 +129,8 @@ def release_labels(pr):
     return [label for label in pr["labels"] if label.startswith("release:")]
 
 
-def classify(pr, branch, *, shipped=True):
+def classify(pr, base, *, shipped=True):
+    """The release level of a PR; base is the default branch without the PR's changes."""
     labels = release_labels(pr)
     number = pr["number"]
     if not shipped:
@@ -153,7 +154,7 @@ def classify(pr, branch, *, shipped=True):
             f"PR #{number} has a breaking-change title and needs release:major."
         )
     if pr["author"] == RENOVATE:
-        verify_renovate_label(number, label, branch)
+        verify_renovate_label(number, label, base)
     return level
 
 
@@ -173,7 +174,7 @@ def only_merges_base(sha, base):
     )
 
 
-def only_renovate_changes(number, branch):
+def only_renovate_changes(number, base):
     commits = [
         json.loads(line)
         for line in github(
@@ -196,11 +197,11 @@ def only_renovate_changes(number, branch):
             "origin",
             f"refs/pull/{number}/head",
         )
-    return all(only_merges_base(commit["sha"], f"origin/{branch}") for commit in others)
+    return all(only_merges_base(commit["sha"], base) for commit in others)
 
 
-def verify_renovate_label(number, label, branch):
-    if only_renovate_changes(number, branch):
+def verify_renovate_label(number, label, base):
+    if only_renovate_changes(number, base):
         return
 
     actors = github(
@@ -273,7 +274,7 @@ def renovate_commit(sha, branch):
 def merged_change(sha, branch):
     """(what merged sha, its release level): the PR, or else Renovate's own commit."""
     if pr := merged_pull_request(sha, branch):
-        return f"PR #{pr['number']}", classify(pr, branch)
+        return f"PR #{pr['number']}", classify(pr, f"{sha}^1")
     return f"Commit {sha[:12]}", renovate_commit(sha, branch)
 
 
@@ -343,7 +344,7 @@ def check(paths, branch, number, ref=None, version_file=""):
         shipped = shipped_change(base, revision, paths, version_file)
         if number:
             if level := classify(
-                pull_request(number, wait_for_label=shipped), branch, shipped=shipped
+                pull_request(number, wait_for_label=shipped), base, shipped=shipped
             ):
                 report(f"PR #{number}: {level}")
         elif shipped:

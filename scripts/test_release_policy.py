@@ -326,7 +326,7 @@ class ClassificationTests(unittest.TestCase):
 
 
 class RenovatePullRequestTests(unittest.TestCase):
-    """Classify a squash-merged Renovate PR from a clone that lacks the PR's own commits."""
+    """Classify a merged Renovate PR from a fresh clone. A squash merge leaves its commits out."""
 
     def setUp(self):
         work = TemporaryDirectory()
@@ -361,9 +361,11 @@ class RenovatePullRequestTests(unittest.TestCase):
             self.git("commit", "--quiet", "--all", "--amend", "--no-edit")
         self.commits.append(("owner", self.git("rev-parse", "HEAD")))
 
-    def classify(self, *labeled_by):
+    def classify(self, *labeled_by, merge_method="--squash"):
         self.git("update-ref", "refs/pull/7/head", "renovate")
         self.git("checkout", "--quiet", "main")
+        self.git("merge", "--quiet", "--no-commit", merge_method, "renovate")
+        self.git("commit", "--quiet", "-m", "merge the pull request")
         self.git("branch", "--quiet", "-D", "renovate")
         self.git("clone", "--quiet", str(self.origin), str(self.clone), cwd=".")
         commits = "\n".join(
@@ -388,7 +390,7 @@ class RenovatePullRequestTests(unittest.TestCase):
                 "release_policy.github", side_effect=[commits, "\n".join(labeled_by)]
             ),
         ):
-            return classify(pr, "main")
+            return classify(pr, "HEAD^1")
 
     def test_renovates_own_commits_keep_its_label(self):
         self.assertEqual(self.classify("Bot"), "patch")
@@ -410,6 +412,14 @@ class RenovatePullRequestTests(unittest.TestCase):
         self.merge_into_renovate("feature")
         with self.assertRaisesRegex(ValueError, "maintainer"):
             self.classify("Bot")
+
+    def test_merging_another_renovate_branch_needs_a_maintainer(self):
+        # A merge commit brings the other branch into main too, so main itself can't tell.
+        self.git("checkout", "--quiet", "-b", "other")
+        self.commits.append(("renovate[bot]", self.commit("other", "major update")))
+        self.merge_into_renovate("other")
+        with self.assertRaisesRegex(ValueError, "maintainer"):
+            self.classify("Bot", merge_method="--no-ff")
 
     def test_a_commit_by_someone_else_needs_a_maintainer_to_set_the_label(self):
         self.git("checkout", "--quiet", "renovate")
