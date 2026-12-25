@@ -16,6 +16,22 @@ def github(path, query, *, paginate=False):
     return subprocess.check_output(command(path, *args), text=True).strip()
 
 
+def job_log(job_id):
+    """A finished job's log, or nothing when GitHub has none."""
+    result = subprocess.run(
+        # gh api refuses to print a log, because of its color codes.
+        [
+            *("gh", "run", "view", "--log", "--job", str(job_id)),
+            *("--repo", os.environ["GITHUB_REPOSITORY"]),
+        ],
+        stdout=subprocess.PIPE,
+        text=True,
+        errors="replace",
+        check=False,
+    )
+    return result.stdout if result.returncode == 0 else ""
+
+
 def request(method, path, body=None):
     args = ["--method", method]
     data = None
