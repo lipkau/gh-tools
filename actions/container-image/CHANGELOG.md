@@ -4,6 +4,9 @@
 
 ### Fixes
 
+- Shipped changes that merge close together no longer fail the newer run's release with "was built as".
+  An older run now leaves the release to the newest shipped change, whose release covers them all.
+  Repositories no longer need to run default-branch CI one run at a time
 - The release check accepts Renovate's release label after someone updates the PR's branch from the default branch.
   The merge commit used to count as someone else's change, which blocked every later release until a maintainer set the label again
 - The rejection of a Renovate PR with other changes says to remove the label and add it again
