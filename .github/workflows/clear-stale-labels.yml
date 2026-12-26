@@ -1,0 +1,51 @@
+name: Clear stale labels
+
+# Removes the "in progress" label from closed issues and pull requests in every repository the
+# label bot app is installed on. The runner's own token only reaches this repository.
+
+on:
+  schedule:
+    - cron: "41 4 * * *"
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Only list what would change
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: clear-stale-labels
+
+jobs:
+  clear:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+          check-latest: true
+
+      - name: Create label bot token
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.LABEL_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.LABEL_BOT_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-issues: write
+          permission-pull-requests: write
+
+      - name: Remove the label from closed issues and pull requests
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          OWNER: ${{ github.repository_owner }}
+          LABEL: in progress
+          DRY_RUN: ${{ inputs.dry-run || false }}
+        run: python3 scripts/clear_stale_labels.py
