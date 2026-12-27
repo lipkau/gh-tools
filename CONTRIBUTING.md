@@ -50,6 +50,9 @@ With Renovate installed on your PATH, validate the presets and run the weekly gr
 from the repository root. The test loads the rule engine from the validator's npm installation.
 
 ```bash
-renovate-config-validator renovate/*.json
+renovate-config-validator --strict --no-global renovate.json renovate/*.json
 node scripts/test-renovate.mjs "$(command -v renovate-config-validator)"
 ```
+
+CI runs the same two commands in the Renovate image pinned in [`ci.yml`](.github/workflows/ci.yml).
+If only an update of that image fails there, Renovate changed something the presets rely on: adapt them in that pull request.

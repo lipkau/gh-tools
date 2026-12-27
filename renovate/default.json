@@ -47,6 +47,13 @@
       "automerge": false
     },
     {
+      "description": "Renovate releases its own image several times a day, so update it only on Mondays",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["renovate/renovate", "docker.io/renovate/renovate"],
+      "schedule": ["* * * * 1"],
+      "updateNotScheduled": false
+    },
+    {
       "description": "Renovate reads the release notes from the repository in an image's source label. Frigate's image has no such label",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["ghcr.io/blakeblackshear/frigate"],

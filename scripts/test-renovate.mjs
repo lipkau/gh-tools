@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import {readFileSync, realpathSync} from 'node:fs'
+import {readdirSync, readFileSync, realpathSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
 
 // Exercise the same Renovate installation used to validate the presets.
@@ -14,6 +14,16 @@ function rules(name) {
 
 const base = rules('container-release')
 const bundled = [...base, ...rules('container-release-npm')]
+
+// The validator accepts a preset that extends one Renovate doesn't have, but every repository using
+// it then stops getting updates.
+const {resolveConfigPresets} = await import(
+  new URL('./config/presets/index.js', validator)
+)
+for (const file of readdirSync('renovate')) {
+  const preset = JSON.parse(readFileSync(`renovate/${file}`, 'utf8'))
+  await assert.doesNotReject(resolveConfigPresets(preset), file)
+}
 
 async function check(packageRules, update, expected) {
   const result = await applyPackageRules({
