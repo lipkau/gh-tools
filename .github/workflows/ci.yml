@@ -67,11 +67,31 @@ jobs:
             echo "✅ No uncommitted changes detected"
           fi
 
+  renovate-presets:
+    name: Test Renovate presets
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    container:
+      image: renovate/renovate:45.49.13@sha256:12d1ab8d802d50c5232c592a40ae1df628d00ae6ada74b56c0fa53a9e383de73
+      # The image's own user can't write to the workspace that the runner mounts.
+      options: --user root
+    env:
+      VALIDATOR: /usr/local/renovate/dist/config-validator.js
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: node "$VALIDATOR" --strict --no-global renovate.json renovate/*.json
+
+      - run: node scripts/test-renovate.mjs "$VALIDATOR"
+
   # The only check the main branch ruleset requires. Add every new job to `needs`.
   ci-result:
     name: CI result
     if: always()
-    needs: [lint-workflows, lint-and-test]
+    needs: [lint-workflows, lint-and-test, renovate-presets]
     runs-on: ubuntu-latest
     steps:
       - name: Fail unless every job passed or was skipped
