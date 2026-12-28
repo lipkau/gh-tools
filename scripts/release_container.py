@@ -13,6 +13,7 @@ from release_policy import (
     parse_version_file,
     release_plan,
     report,
+    shipped_change,
     stable_tags,
 )
 
@@ -78,6 +79,15 @@ def release(repo, registry, digest, paths, version_file=""):
         return
 
     version = plan.version
+    # A newer run plans its release from the last tag. Tagging this commit now would change the
+    # version that run has already built into its image, and the newer release covers this one.
+    if version not in versions and shipped_change(
+        revision, default_branch, paths, version_file
+    ):
+        report(
+            f"{branch} has newer shipped changes. Their run releases this commit too."
+        )
+        return
     image, missing = find_release(registry, version, revision)
     if image is None:
         image = registry.manifest(digest)
@@ -85,14 +95,13 @@ def release(repo, registry, digest, paths, version_file=""):
             raise ValueError(
                 f"Image {digest} is missing or does not identify commit {revision}"
             )
-    # The image job got its version from the release check. A run that started before an
-    # earlier commit's release was tagged planned too low a version.
+    # The image job got its version from the release check. A tag or a PR label set since then
+    # can change the version this commit releases.
     built = registry.version(image)
     if built is not None and built != version:
         raise ValueError(
             f"Image {image.digest} was built as {built}, but this commit releases {version}. "
-            "If this is the newest default-branch run, rerun all its jobs to rebuild the image; "
-            "otherwise the newer run releases this change."
+            "Rerun all jobs of this run to rebuild the image."
         )
 
     if version not in versions:

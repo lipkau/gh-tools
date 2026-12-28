@@ -71,20 +71,12 @@ steps:
 The Dockerfile receives it as the `VERSION` build argument, such as `v1.2.3`. Pull requests have
 no version and get no `VERSION`, so give the argument a default. The image also records it in the
 `net.lipkau.container-image.version` label and annotation, and `release-container.yml` refuses to
-release an image recorded with a different version. That happens when a default-branch run checks
-its release before the previous run has tagged its own. If the refused run is still the newest,
-rerun all its jobs; otherwise the newer run releases its changes. To make it rare, run CI on the
-default branch one run at a time:
+release an image recorded with a different version. That happens when a release tag or a PR's
+release label changes while the run is in progress. Rerun all its jobs to rebuild the image.
 
-```yaml
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-```
-
-A newer pending run then replaces an older pending one. That is safe: the newer run's release
-includes every change since the last release tag. Rerun only the newest run: a rerun of an older
-one would replace a newer pending run, whose changes then wait for the next run.
+When several shipped changes merge close together, only the newest one's run releases.
+Its release includes every change since the last release tag, at the highest of their levels.
+The older runs succeed without a release, so if the newest run fails, fix or rerun that one.
 
 ## Test before pushing
 
