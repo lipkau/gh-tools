@@ -7,6 +7,10 @@
 - The release check accepts Renovate's release label after someone updates the PR's branch from the default branch.
   The merge commit used to count as someone else's change, which blocked every later release until a maintainer set the label again
 - The rejection of a Renovate PR with other changes says to remove the label and add it again
+- The release feedback comment gives the reason a PR's classification was rejected, instead of general advice about labels
+- A merged PR whose classification blocks every later release gets a comment with the reason.
+  Only the failed runs on the default branch showed it before
+- The release check shows the reason on the run's page
 
 ## v2.4.0
 

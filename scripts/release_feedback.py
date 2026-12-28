@@ -1,13 +1,17 @@
-"""Post feedback for a failed release classification on the matching open PR."""
+"""Tell a PR why its release classification failed, before or after its merge."""
 
 import json
 import os
+import re
 from urllib.parse import urlencode
 
-from github_api import github, request
+from github_api import github, job_log, request
 
 MARKER = "<!-- gh-tools:release-check -->"
 BOT = "github-actions[bot]"
+GUIDE = "https://github.com/lipkau/gh-tools#automatic-container-releases"
+# How the log shows the error annotation release_policy.py prints. Each one names its PR first.
+REASON = re.compile(r"##\[error\](PR #(\d+) .{1,500})")
 
 
 def records(path, fields, *, items=".[]"):
@@ -45,16 +49,36 @@ def update_comment(number, body):
             request("POST", path, body)
 
 
+def feedback(reason, url, *, merged):
+    if merged:
+        problem = (
+            "This merged PR blocks every release until its classification is corrected"
+        )
+        rerun = f"rerun the failed jobs of [the newest blocked run]({url})"
+    else:
+        problem = "This PR stopped at release classification"
+        rerun = f"[rerun the failed jobs]({url})"
+    # A fork's PR controls its own log. A code block keeps links and mentions in it inert.
+    details = f":\n\n~~~text\n{reason}\n~~~" if reason else "."
+    return (
+        f"{MARKER}\n{problem}{details}\n\n"
+        f"Correct it as described in the [release guide]({GUIDE}), then {rerun}."
+    )
+
+
 def notify(run, branch):
-    if run["event"] != "pull_request" or not run["head_repository"]:
+    if run["event"] not in ("pull_request", "push") or not run["head_repository"]:
         return
     if run["path"].split("@", 1)[0] != ".github/workflows/ci.yml":
+        return
+    merged = run["event"] == "push"
+    if merged and run["head_branch"] != branch:
         return
 
     attempts = f"actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs"
     checks = records(
         attempts,
-        'select(any(.steps[]?; .name == "Reject malformed pull request")) | {conclusion, html_url, steps}',
+        'select(any(.steps[]?; .name == "Reject malformed pull request")) | {id, conclusion, html_url, steps}',
         items=".jobs[]",
     )
     check = next(iter(checks), None)
@@ -65,25 +89,20 @@ def notify(run, branch):
         and step["conclusion"] == "failure"
         for step in check["steps"]
     )
-    if not rejected and check["conclusion"] != "success":
+    if not rejected and (merged or check["conclusion"] != "success"):
         return
-    number = matching_pull_request(run, branch)
+    found = REASON.search(job_log(check["id"])) if rejected else None
+    if merged:
+        # The PR to correct is often an earlier one than the PR this run merged.
+        number = int(found[2]) if found else None
+    else:
+        number = matching_pull_request(run, branch)
     if number is None:
         return
 
     body = None
     if rejected:
-        body = (
-            f"{MARKER}\n"
-            "This PR stopped at release classification. "
-            f"[Open the check for the specific reason]({check['html_url']}).\n\n"
-            "For a change to the shipped image, choose exactly one label: "
-            "`release:patch` for compatible fixes, `release:minor` for compatible features, "
-            "or `release:major` for breaking changes. "
-            "A breaking-change title needs `release:major`. "
-            "Remove minor and major labels from docs-only or test-only changes. "
-            "After correcting the classification, rerun the failed jobs."
-        )
+        body = feedback(found and found[1], check["html_url"], merged=merged)
     update_comment(number, body)
 
 
