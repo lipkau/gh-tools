@@ -73,7 +73,7 @@ jobs:
     permissions:
       contents: read
     container:
-      image: renovate/renovate:45.51.1@sha256:e0205b29b5548fda07b9af9b4326ce3f644c7d899ed8d3bbcbb1aae5e46d456b
+      image: renovate/renovate:45.51.4@sha256:64281bb11f7badaf61b514b78b70f164a1ff3b0a0e360a0e53a96c1e8300d446
       # The image's own user can't write to the workspace that the runner mounts.
       options: --user root
     env:
