@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: devops-actions/actionlint@1127887bc5b38beddaafc906b5f293430ef6d255 # v2.0.1
+      - uses: devops-actions/actionlint@cfc2958b542af5f77026aa4d70c3ff259041d9c0 # v3.0.0
 
   lint-and-test:
     runs-on: ubuntu-latest
